@@ -11,6 +11,27 @@ const node = function (id: string): HTMLElement {
 	return element;
 };
 
+// Keep setup values and change events shared with the voyage and operation flows.
+const showChoices = function (host: HTMLElement, select: HTMLSelectElement, signal: AbortSignal) {
+	const buttons = [...select.options].map(function (option) {
+		const control = document.createElement('button');
+		control.type = 'button';
+		control.textContent = option.label.replace(' ', '\n');
+		control.dataset['choice'] = option.value;
+		control.addEventListener('click', function () {
+			select.value = option.value;
+			select.dispatchEvent(new Event('change', { bubbles: true }));
+		}, { signal });
+		host.append(control);
+		return control;
+	});
+	const sync = function () {
+		for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset['choice'] === select.value));
+	};
+	select.addEventListener('change', sync, { signal });
+	sync();
+};
+
 export const createDemoUI = function (getState: () => State, chooseOperation: (id: OperationId) => void, order: (action: () => boolean) => void, signal: AbortSignal) {
 	const operations = node('operation-cards');
 	const doctrineSelect = node('loadout-select');
@@ -19,12 +40,18 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 	let selectedDoctrine: DoctrineId | undefined = 'spearhead';
 	for (const id of DOCTRINE_IDS) {
 		const option = document.createElement('option'); option.value = id;
-		option.textContent = `${DOCTRINES[id].name} · ${DOCTRINES[id].cost} salvage`;
+		option.textContent = DOCTRINES[id].name;
 		doctrineSelect.append(option);
 	}
-	const custom = document.createElement('option'); custom.value = 'custom'; custom.textContent = 'Custom · start with blank mounts'; doctrineSelect.append(custom); doctrineSelect.value = 'spearhead';
+	const custom = document.createElement('option'); custom.value = 'custom'; custom.textContent = 'Custom'; doctrineSelect.append(custom); doctrineSelect.value = 'spearhead';
+	const difficulty = node('difficulty');
+	if (!(difficulty instanceof HTMLSelectElement)) throw new Error('Missing difficulty selector');
+	showChoices(node('difficulty-choices'), difficulty, signal);
+	showChoices(node('fleet-choices'), doctrineSelect, signal);
 	const describeDoctrine = function () {
-		node('loadout-description').textContent = selectedDoctrine ? `${DOCTRINES[selectedDoctrine].loadout}. ${650 - DOCTRINES[selectedDoctrine].cost} salvage remains. Full refunds before launch.` : '650 salvage, two blank frigates, and eight ark mounts. Build your defense from scratch.';
+		node('replace-warning').hidden = true;
+		node('unspent').textContent = `${650 - (selectedDoctrine ? DOCTRINES[selectedDoctrine].cost : 0)} salvage left`;
+		node('loadout-description').textContent = selectedDoctrine ? DOCTRINES[selectedDoctrine].loadout : 'Two unarmed frigates and eight empty ark mounts. Fit your own guns.';
 	};
 	doctrineSelect.addEventListener('change', function () {
 		selectedDoctrine = DOCTRINE_IDS.find(function (id) { return id === doctrineSelect.value; }); describeDoctrine();
@@ -35,8 +62,8 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 		const card = document.createElement('button'); card.className = 'operation-card'; card.type = 'button'; card.dataset['operation'] = id;
 		const title = document.createElement('b'); title.textContent = operation.name;
 		const badge = document.createElement('span'); badge.textContent = index === 0 ? 'First crossing' : operation.difficulty;
-		const detail = document.createElement('small'); detail.textContent = `${operation.passages.length} passages · ${index === 0 ? 'Learn the convoy' : index === 1 ? 'Build for endurance' : 'Hold both flanks'}`;
-		card.append(title, badge, detail);
+		const detail = document.createElement('small'); detail.textContent = `${operation.passages.length} passages`;
+		card.append(badge, title, detail);
 		card.addEventListener('click', function () { chooseOperation(id); }, options);
 		operations.append(card); return { id, card };
 	});

@@ -1,0 +1,260 @@
+/* Shared cockpit geometry. Reserve the bottom prompt line only for devices that use it. */
+#game {
+	--ink:#081720;
+	--glass:linear-gradient(120deg,#0c202afa,#07141ef7);
+	--rim:#48636e;
+	--mint:#a7f0db;
+	--gold:#ffd392;
+	--rail-width:74px;
+	--rail-top:calc(var(--top) + 54px);
+	--sheet:min(420px,34vw);
+	--guide:42px;
+	--floor:calc(var(--bottom) + var(--guide));
+	--deck:min(460px,44vw);
+	--vitals:clamp(286px,26vw,396px);
+}
+#game[data-input=touch] { --guide:0px; }
+#game :is(button,summary,select,input,a) { scroll-margin:7px; }
+#game:is([data-input=keyboard],[data-input=pad]) :is(button,summary,select,input,a):focus {
+	outline:3px solid #ffcf7a;
+	outline-offset:-3px;
+	box-shadow:inset 0 0 0 4px #091720;
+}
+#game:is([data-input=mouse],[data-input=touch]) button:focus { outline:none; }
+#game:is([data-input=touch],[data-input=pad]) .emergency-row kbd { display:none; }
+#game #prompts {
+	position:absolute; inset:auto 0 0; height:calc(var(--guide) + env(safe-area-inset-bottom));
+	display:flex; align-items:center; justify-content:center; gap:clamp(14px,2vw,44px);
+	padding-bottom:env(safe-area-inset-bottom); z-index:15; pointer-events:none;
+	background:#06111af5; border-top:1px solid #78949950; visibility:visible;
+	color:#d2e3e7; font-size:clamp(13px,1vw,19px);
+}
+#prompts span { display:flex; align-items:center; gap:7px; white-space:nowrap; }
+#prompts kbd {
+	font:600 .94em/1 system-ui,sans-serif; color:var(--mint); background:#142d37;
+	border:1px solid #597580; border-radius:4px; padding:4px 7px; min-width:25px; text-align:center;
+}
+#game[data-input=pad] #prompts kbd { border-radius:20px; }
+#game[data-input=touch] #prompts { display:none; }
+#game :is(.overlay:not(#brief),.radar-screen) { padding-bottom:var(--floor); }
+#game :is(.chart-sheet,.radar-surface,.panel,.commands) { background:var(--glass); border:1px solid var(--rim); border-top:3px solid var(--mint); border-radius:2px; }
+#game .overlay:not(#brief) { background:linear-gradient(135deg,#03101ada,#07192488); }
+#game .chart-sheet { width:min(100%,980px); }
+.chart-sheet .branch { border-radius:2px; font-size:15px; }
+.branch .plot { background:#23414c; color:#e0f1ee; }
+.branch:is(:only-child,.plotted,:hover,:focus) .plot { background:var(--mint); color:#092026; }
+.branch:focus .forecast { color:var(--gold); }
+.chart-sheet .branch.plotted { border-color:var(--mint); }
+.chart-sheet .branch.plotted b::after { content:' · Plotted'; color:var(--mint); }
+#game .settings-group input { height:36px; }
+#game .settings-group label,.control-reference p,#game .menu-tools button { font-size:14px; }
+#game .panel>button { min-height:48px; font-size:15px; }
+#game .settings-group .menu-tools { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+#fullscreen-status:empty { display:none; }
+
+/* Ship condition and passage status share one sightline above the fleet. */
+#game .survival-hud,#game .sector { background:var(--glass); border-radius:2px; }
+#game .survival-hud { width:var(--vitals); border:1px solid var(--rim); border-top:3px solid var(--mint); }
+#game .ark-name small { display:inline; }
+#game .health-row :is(b,span,h2) { font-size:12px; }
+#game meter { height:7px; }
+#game .route {
+	top:calc(var(--top) + 117px); width:var(--vitals); padding:9px 12px;
+	font-size:12px; color:#e1edf1; background:#07151ed9; border-left:2px solid #7098a6;
+}
+#game #shield-status { color:#e3eeef; font-size:12px; text-shadow:0 1px 3px #000; }
+#game .sector {
+	top:var(--top); left:calc(var(--left) + var(--vitals) + 12px);
+	max-width:min(385px,calc(100% - var(--left) - var(--right) - var(--vitals) - 106px));
+	padding:12px 16px;
+}
+#game .sector>span { font-size:12px; letter-spacing:.1em; }
+#game .sector b { font-size:17px; color:white; }
+#game #battlefield-scout p { font-size:13px; }
+#game .menu-toggle { width:var(--rail-width); font-size:14px; padding:4px; background:var(--glass); }
+#game .edge-tabs {
+	top:var(--rail-top); bottom:calc(var(--floor) + 60px); gap:4px;
+	scrollbar-width:thin;
+}
+#game .edge-tabs button {
+	display:grid; place-content:center; justify-items:center; gap:5px; min-height:clamp(56px,8vh,84px);
+	font-size:clamp(13px,1.03vw,18px); border:1px solid #48606b; background:#0a1c26f2; color:#d7e8ee;
+}
+#game .edge-tabs svg { width:1.6em; height:1.6em; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linejoin:round; stroke-linecap:round; }
+#game .edge-tabs button:hover { background:#214452; }
+#game .edge-tabs button[aria-pressed=true] { color:#0a242b; background:var(--mint); }
+#game #open-radar { bottom:var(--floor); background:var(--glass); font-size:14px; color:var(--mint); border-color:#67908e; }
+#game .commands {
+	top:var(--top); bottom:var(--floor); width:var(--sheet); max-height:none;
+	right:calc(var(--right) + var(--rail-width) + 10px);
+}
+#game .inspector-heading { background:#183440; padding:7px 14px; }
+#game .inspector-heading h2 { font-size:clamp(18px,1.5vw,26px); font-weight:500; letter-spacing:0; }
+#close-inspector { min-width:60px; color:#cee2e5; }
+#game .inspector-content { padding:12px 14px; scrollbar-width:thin; scrollbar-color:#637f89 transparent; scrollbar-gutter:auto; }
+#game .inspector-content>section { min-width:0; }
+#game .inspector-content :is(button,select,summary) { min-height:44px; }
+#game #quick-yard { flex:1; }
+#game .inspector-heading:has(#quick-yard:not([hidden])) h2 { display:none; }
+#game .inspector-heading .fit-tabs { margin:0; }
+#game .inspector-heading .fit-tabs button { min-height:44px; }
+#game .commands:has(#fitting-desk[hidden]) #quick-yard { display:none; }
+#game .commands:has(#fitting-desk[hidden]) .inspector-heading h2 { display:block; }
+#game .commands:has(#fitting-desk[hidden]) .inspector-heading { justify-content:space-between; }
+#game .fit-tabs button[aria-pressed=true] { background:var(--mint); color:#0b242c; }
+#game .fit-tabs button { font-size:14px; font-weight:bold; }
+#game .build-readiness { font-size:12px; letter-spacing:.03em; margin:0 0 5px; }
+#game #passage-scout,#game .selection span,#game .group-fit p,#game .refit-support p,#game .refit-support button { font-size:13px; }
+#game .fit-explainer { margin:2px 0 6px; font-size:12px; }
+#game .mounts { grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
+#game .mounts button {
+	min-width:0; padding:4px 1px; white-space:pre-line; font:13px/1.35 system-ui,sans-serif;
+	color:#a3bac3; background:#0b1b25;
+}
+#game .mounts .fitted { background:#1a3642; color:white; }
+#game .mounts button:hover { border-color:var(--mint); }
+#game .mounts .selected { background:var(--mint); color:#071c23; }
+#game .selection { font-size:14px; margin:9px 0; }
+#game #upgrade-options button,#game #build-options :is(b,small),#game .group-fit button { font-size:13px; }
+#game #build-options .weapon { grid-template-columns:minmax(0,1fr) auto; align-items:start; }
+#game #build-options .weapon small { line-height:1.36; font-size:12px; }
+#game #build-options .weapon strong { font-size:14px; }
+#game[data-screen=running] :is(#upgrade-options,#build-options,.fit-explainer,.shipyard-heading,.shipyard-heading+p,#platform-formation) { display:none; }
+#game [data-panel]:not([data-panel=Guns]) :is(.build-readiness,.route-stages) { display:none; }
+#game [data-panel=Supplies] #passage-scout { display:none; }
+
+/* Keep frequently timed orders in one fixed group, outside the rotating view. */
+#game[data-screen] .command-cluster {
+	bottom:var(--floor); width:var(--deck); padding:8px; gap:6px; background:var(--glass);
+	border:1px solid var(--rim); border-radius:2px; grid-template-columns:1fr 1.55fr;
+}
+#game .selection-row { display:contents; }
+#game #depart { grid-column:2; grid-row:1; min-height:50px; font-size:16px; letter-spacing:0; }
+#game #show-chart { grid-column:1; font-size:15px; }
+#game #focus-lock { grid-column:1/-1; }
+#game .command-cluster:has(#show-chart[hidden]) :is(#depart,#cycle-target:has(+ #drive-strip[hidden])) { grid-column:1/-1; }
+#game :is(#combat-hint,#cruise,.emergency-row) { grid-column:1/-1; }
+#game #cycle-target,#game #drive-strip { order:1; }
+#game #cycle-target,#game #drive-strip button,#game .emergency-row b { font-size:14px; }
+#game #combat-hint { font-size:14px; padding:4px; color:#c9dce2; }
+#game #combat-hint.alert { color:var(--gold); }
+#game .emergency-row button { background:#183542; min-height:54px; gap:4px; }
+#game .emergency-row button:hover:enabled { background:#265362; }
+#game .emergency-row small { font-size:12px; }
+#game #pulse:enabled { border:1px solid var(--mint); }
+#game #pulse.engaged { background:var(--mint); color:var(--ink); opacity:1; }
+#game #pulse.engaged small { color:inherit; }
+#game .field-bottom { display:none; }
+#game .message { top:auto; bottom:calc(var(--floor) + var(--command-height,90px) + 10px); left:var(--left); transform:none; max-width:var(--deck); font:14px/1.4 system-ui,sans-serif; text-align:left; }
+#game :is(.overlay:not(#brief),.radar-screen) { scroll-padding-bottom:var(--floor); }
+@media(min-width:1600px) {
+	#game { --sheet:min(490px,31vw); --rail-width:90px; --deck:520px; --guide:54px; }
+	#game .inspector-content :is(p,button,summary,select),#game #passage-scout,#game .mounts button,#game .fit-tabs button,#game .selection span,#game .refit-support button { font-size:16px; }
+	#game .inspector-content :is(button,select) { min-height:52px; }
+	#game .sector b,#game #depart { font-size:21px; }
+	#game .health-row :is(b,span,h2),#game #battlefield-scout p,#game #combat-hint,#game .emergency-row b,#game .route { font-size:16px; }
+	#game .route { top:calc(var(--top) + 132px); }
+}
+@media(max-width:1210px) {
+	#game { --sheet:clamp(300px,35vw,400px); --rail-width:62px; --vitals:270px; }
+	#game[data-inspector-open=true] .sector { max-width:calc(100% - var(--sheet) - var(--vitals) - var(--rail-width) - var(--left) - var(--right) - 34px); padding:9px; }
+	#game .ark-name small { display:none; }
+	#game .health-row :is(b,span,h2) { font-size:10px; }
+	#game #prompts { font-size:12px; gap:12px; }
+}
+@media(max-width:960px) {
+	#game { --deck:min(400px,calc(100% - var(--left) - var(--right) - var(--rail-width) - 10px)); }
+	#game[data-inspector-open=true] { --deck:calc(100% - var(--sheet) - var(--rail-width) - var(--left) - var(--right) - 20px); }
+	#game[data-inspector-open=true] .sector { left:var(--left); top:calc(var(--top) + 112px); max-width:var(--deck); }
+	#game[data-inspector-open=true] .route { display:none; }
+	#game #prompts span:nth-child(n+6) { display:none; }
+}
+@media(max-width:760px), (max-height:560px) {
+	#game {
+		--left:max(8px,env(safe-area-inset-left)); --right:max(8px,env(safe-area-inset-right));
+		--top:max(8px,env(safe-area-inset-top)); --bottom:max(8px,env(safe-area-inset-bottom));
+		--rail-width:56px;
+	}
+	#game #prompts { display:none; }
+	#game { --guide:0px; }
+	#game .inspector-heading { padding:2px 9px; }
+	#game .inspector-heading h2 { font-size:16px; }
+	#game .inspector-content { padding:8px; }
+	#game .edge-tabs button { min-height:48px; font-size:11px; gap:2px; }
+	#game .mounts button { font-size:12px; }
+	#game #cycle-target,#game #drive-strip button,#game .emergency-row b,#game #combat-hint { font-size:12px; }
+	#game .emergency-row small { font-size:10px; }
+	#game .emergency-row button { min-height:46px; }
+	#game #depart { min-height:46px; font-size:14px; }
+	#game .sector b { font-size:14px; }
+	#game .sector>span,#game #battlefield-scout p { font-size:11px; }
+	#game .route,#game #shield-status { display:none; }
+	#game .survival-hud { padding:7px 9px; }
+	#game .hud-heading { margin-bottom:5px; }
+	#game .salvage strong { font-size:16px; }
+	#game .health-row { gap:8px; }
+	#game .fit-tabs button { font-size:13px; }
+	#game .fit-explainer,#game .route-stages { display:none; }
+	#game .build-readiness { font-size:11px; margin:0; }
+	#game[data-inspector-open=true] .sector { top:calc(var(--top) + 76px); }
+	#game[data-screen] .command-cluster { padding:4px; gap:4px; }
+	#game #drive-strip button,#game #cycle-target { padding:4px; }
+}
+/* Portrait puts system navigation directly below a full-width bottom sheet. */
+@media(max-width:700px) and (min-height:501px), (max-width:500px) {
+	#game,#game[data-inspector-open=true] {
+		--vitals:calc(100% - var(--left) - var(--right) - 62px);
+		--deck:calc(100% - var(--left) - var(--right));
+		--sheet:var(--deck);
+		--floor:calc(var(--bottom) + 58px);
+	}
+	#game .edge-tabs {
+		flex-direction:row; top:auto; left:var(--left); bottom:var(--bottom);
+		width:var(--vitals); height:52px; gap:2px; scrollbar-width:none;
+	}
+	#game .edge-tabs button { flex:1 0 44px; padding:3px 1px; }
+	#game .inspector-heading { padding:4px 8px; }
+	#game #passage-scout { margin-bottom:4px; }
+	#game .edge-tabs { overflow-y:hidden; }
+	#game #open-radar { bottom:var(--bottom); height:52px; font-size:12px; }
+	#game .sector,#game[data-inspector-open=true] .sector {
+		top:calc(var(--top) + 72px); left:var(--left); width:var(--deck); max-width:var(--deck);
+		padding:6px 9px;
+	}
+	#game .sector :is(b,span) { display:inline; margin-right:5px; }
+	#game .sector b { font-size:12px; }
+	#game #scout-key { gap:3px; }
+	#game #scout-summary { display:none; }
+	#game .commands,#game[data-screen] .commands {
+		top:max(85px,min(42dvh,calc(100dvh - var(--floor) - var(--command-height) - 240px)));
+		bottom:calc(var(--floor) + var(--command-height) + 6px); right:var(--right);
+	}
+	#game #close-inspector { min-width:48px; font-size:12px; }
+	#game .fit-tabs button { padding:4px 2px; }
+	#game .chart-sheet .branch { font-size:13px; }
+	#game .message { font-size:12px; }
+}
+@media(max-width:365px) {
+	#game .health-row :is(b,span,h2) { font-size:9px; }
+	#game .edge-tabs { width:var(--deck); }
+	#game #open-radar { bottom:auto; top:calc(var(--top) + 50px); height:44px; }
+	#game .sector,#game[data-inspector-open=true] .sector { max-width:var(--vitals); }
+	#game .fit-tabs button { font-size:11px; }
+	#game #upgrade-options { grid-template-columns:1fr; }
+}
+@media(min-width:501px) and (max-height:500px), (min-width:701px) and (max-width:760px) {
+	#game { --sheet:clamp(222px,42vw,340px); --vitals:220px; --rail-width:52px; }
+	#game[data-inspector-open=true] .survival-hud { width:min(var(--vitals),var(--deck)); }
+	#game .sector { left:calc(var(--left) + var(--vitals) + 8px); max-width:calc(100% - 316px); padding:6px; }
+	#game[data-inspector-open=true] .sector { padding:5px; top:calc(var(--top) + 68px); }
+	#game .sector b,#game .sector>span { font-size:10px; }
+	#game .health-row :is(b,span,h2) { font-size:9px; }
+	#game[data-inspector-open=true][data-fitting=false] .sector { display:none; }
+	#game[data-inspector-open=true] #combat-hint:not(.alert) { display:none; }
+	#game[data-inspector-open=true] #depart,#game #show-chart,#game .mounts button,#game #upgrade-options button { font-size:11px; }
+	#game .mounts { gap:3px; }
+	#game .fit-tabs button { font-size:11px; padding:4px; }
+	#game .commands { top:var(--top); }
+	#game .emergency-row small { font-size:9px; }
+	#game #focus-lock { padding:4px; font-size:12px; }
+}

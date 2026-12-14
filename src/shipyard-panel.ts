@@ -2,73 +2,147 @@ import { arrangePlatform, constructPlatform, constructionCostRequirement, type S
 import { FORMATION, FORMATION_SLOTS, HULLS, type Formation } from './formation';
 
 export const createShipyardPanel = function (root: HTMLElement, getState: () => State, active: () => boolean, order: (action: () => boolean) => void, selectMount: (index: number) => void, signal: AbortSignal) {
-	const position = document.createElement('select'); position.setAttribute('aria-label', 'Construction position');
-	const heading = document.createElement('label'); heading.textContent = 'Construction position'; heading.append(position);
-	for (const slot of FORMATION) {
-		const option = document.createElement('option'); option.value = slot; option.textContent = FORMATION_SLOTS[slot].label; position.append(option);
+	let selected: Formation = 'ahead';
+	// Keep the source fixed while previewing destinations. Only Confirm issues an order.
+	let destination: Formation | undefined;
+	const select = function (slot: Formation) { selected = slot; destination = undefined; };
+	const occupant = function (slot: Formation) { return getState().convoy?.platforms.find(function (p) { return p.slot === slot; }); };
+	const button = function (label: string, run: () => void) {
+		const control = document.createElement('button'); control.type = 'button'; control.textContent = label;
+		control.addEventListener('click', run, { signal });
+		return control;
+	};
+	const picker = document.createElement('div');
+	picker.setAttribute('role', 'group');
+	const stations = new Map<Formation, HTMLButtonElement>();
+	for (const ring of ['inner', 'middle'] as const) {
+		const row = document.createElement('div'); row.className = 'station-row ' + ring;
+		const title = document.createElement('h4'); title.textContent = ring === 'inner' ? 'Inner ring' : 'Middle ring';
+		picker.append(title, row);
+		const slots = FORMATION.filter(function (slot) { return FORMATION_SLOTS[slot].ring === ring; });
+		for (const [index, slot] of slots.entries()) {
+			const control = button(String(index + 1), function () {
+				if (!active() || getState().status !== 'fitting') return;
+				if (destination === undefined) select(slot);
+				else destination = slot;
+				update();
+				if (!confirm.disabled) confirm.focus();
+				else if (!control.matches(':focus-visible') && !root.closest('[data-input=pad]')) summary.scrollIntoView({ block: 'nearest' });
+			});
+			control.append(document.createElement('span'));
+			stations.set(slot, control); row.append(control);
+		}
 	}
-	let selected: Formation = 'ahead'; position.value = selected;
-	const summary = document.createElement('p'); summary.className = 'note'; summary.setAttribute('role', 'status');
+
+	const summary = document.createElement('div'); summary.className = 'station-summary'; summary.setAttribute('role', 'status');
+	const location = document.createElement('b'); const description = document.createElement('span');
+	summary.append(location, description);
 	const choices = document.createElement('div'); choices.className = 'hull-choices';
-	const hullButtons = Object.entries(HULLS).map(function ([kind, hull]) {
-		const control = document.createElement('button'); control.type = 'button';
-		control.textContent = `${hull.name} · ${hull.mounts} turret${hull.mounts === 1 ? '' : 's'} · ${hull.cost}`;
-		control.addEventListener('click', function () {
-			if (kind !== 'corvette' && kind !== 'frigate' && kind !== 'cruiser') return;
+	const note = document.createElement('p'); note.className = 'note';
+	choices.append(note);
+	const hullButtons = (['corvette', 'frigate', 'cruiser'] as const).map(function (kind) {
+		const hull = HULLS[kind];
+		const control = button(`${hull.name} · ${hull.mounts} turret${hull.mounts === 1 ? '' : 's'}`, function () {
 			order(function () {
 				const state = getState(); const index = state.mounts.length;
 				if (!constructPlatform(state, selected, kind)) return false;
 				selectMount(index); return true;
 			});
-		}, { signal }); choices.append(control); return { control, hull, kind };
+		});
+		const price = document.createElement('strong'); price.textContent = String(hull.cost); control.append(price);
+		choices.append(control); return { control, kind };
 	});
-	const fit = document.createElement('button'); fit.type = 'button'; fit.textContent = 'Fit this ship';
-	fit.addEventListener('click', function () {
-		if (!active()) return;
-		const state = getState(); const platform = state.convoy?.platforms.find(function (p) { return p.slot === selected; });
-		const index = state.mounts.findIndex(function (mount) { return platform && mount.platform === platform.id; });
+
+	const actions = document.createElement('div'); actions.className = 'station-actions';
+	const fit = button('Fit this ship', function () {
+		const platform = occupant(selected);
+		if (!active() || !platform) return;
+		const index = getState().mounts.findIndex(function (mount) { return mount.platform === platform.id; });
 		if (index >= 0) selectMount(index);
-	}, { signal });
-	const move = document.createElement('select'); move.setAttribute('aria-label', 'Move ship to position');
-	for (const slot of FORMATION) { const option = document.createElement('option'); option.value = slot; option.textContent = FORMATION_SLOTS[slot].label; move.append(option); }
-	const moveLabel = document.createElement('label'); moveLabel.textContent = 'Move / swap ship'; moveLabel.append(move);
-	move.addEventListener('change', function () {
-		const target = FORMATION.find(function (slot) { return slot === move.value; });
-		const platform = getState().convoy?.platforms.find(function (p) { return p.slot === selected; });
-		if (target && platform) order(function () { if (!arrangePlatform(getState(), platform.id, target)) return false; selected = target; position.value = target; return true; });
-	}, { signal });
-	position.addEventListener('change', function () { const slot = FORMATION.find(function (slot) { return slot === position.value; }); if (slot) selected = slot; }, { signal });
-	const note = document.createElement('p'); note.className = 'note'; note.textContent = 'Six inner and eight middle positions. Any hull fits any position. Hull purchases are permanent; weapons receive full refunds. Keep 75 salvage for your first weapon.';
-	root.append(heading, summary, choices, fit, moveLabel, note);
-	return {
-		select: function (slot: Formation) { selected = slot; position.value = slot; },
-		selected: function () { return selected; },
-		focusMove: function (slot: Formation) {
-			selected = slot; position.value = slot; move.value = slot;
-			moveLabel.hidden = false; move.disabled = false;
-			move.focus();
-		},
-		update: function () {
-			const state = getState(); const platform = state.convoy?.platforms.find(function (p) { return p.slot === selected; });
-			const enabled = active() && state.status === 'fitting';
-			position.disabled = !enabled;
-			for (const option of position.options) {
-				const slot = FORMATION.find(function (slot) { return slot === option.value; }); if (!slot) continue;
-				const occupant = state.convoy?.platforms.find(function (p) { return p.slot === slot; });
-				const text = `${FORMATION_SLOTS[slot].label} · ${occupant ? `P${occupant.id + 1} ${HULLS[occupant.hull].name}` : 'empty'}`;
-				if (option.textContent !== text) option.textContent = text;
-			}
-			const text = platform ? `P${platform.id + 1} ${HULLS[platform.hull].name} · ${Math.ceil(platform.hp)}/${HULLS[platform.hull].hp} hull · ${HULLS[platform.hull].mounts} turrets` : 'Empty position · Build a hull, then fit its turrets separately.';
-			if (summary.textContent !== text) summary.textContent = text;
-			choices.hidden = !!platform; fit.hidden = !platform; moveLabel.hidden = !platform;
-			fit.disabled = !active() || !platform || platform.hp <= 0;
-			move.disabled = !enabled; move.value = selected;
-			for (const { control, hull, kind } of hullButtons) {
-				if (kind !== 'corvette' && kind !== 'frigate' && kind !== 'cruiser') continue;
-				const required = constructionCostRequirement(state, kind);
-				control.disabled = !enabled || !!platform || state.salvage < required;
-				control.title = state.salvage < required ? `Need ${required} salvage${required > hull.cost ? ' (includes 75 reserved for your first weapon)' : ''}` : 'Build hull; weapons cost extra';
-			}
-		},
+	});
+	const focusMove = function (slot: Formation) {
+		if (!active() || getState().status !== 'fitting' || !occupant(slot)) return;
+		selected = slot; destination = slot;
+		update();
+		stations.get(slot)?.focus();
 	};
+	const move = button('Move / swap ship', function () { focusMove(selected); });
+	const cancelMove = function () {
+		if (destination === undefined) return false;
+		select(selected); update(); stations.get(selected)?.focus();
+		return true;
+	};
+	const cancel = button('Cancel', cancelMove);
+	const confirm = button('Choose destination', function () {
+		const target = destination;
+		const platform = occupant(selected);
+		if (!target || !platform || target === selected) return;
+		order(function () {
+			if (!arrangePlatform(getState(), platform.id, target)) return false;
+			select(target);
+			return true;
+		});
+		update(); stations.get(selected)?.focus();
+	});
+	confirm.className = 'primary';
+	actions.append(move, fit, cancel, confirm);
+	root.append(picker, summary, actions, choices);
+
+	let previous = '';
+	const update = function () {
+		const state = getState();
+		const playing = active();
+		const enabled = playing && state.status === 'fitting';
+		const platform = occupant(selected);
+		if (!enabled || !platform || root.closest('[hidden], [data-panel]:not([data-panel="Formation"])')) destination = undefined;
+		const reserve = constructionCostRequirement(state, 'corvette') - HULLS.corvette.cost;
+		const layout = state.convoy?.platforms.map(function (ship) { return ship.id + ship.slot + ship.hull; }).join('/');
+		const key = [playing, enabled, selected, destination, Math.floor(state.salvage), reserve, Math.ceil(platform?.hp ?? 0), layout].join('/');
+		if (previous === key) return;
+		previous = key;
+		const moving = destination !== undefined;
+		const current = destination ?? selected;
+		picker.setAttribute('aria-label', moving ? 'Move ship to position' : 'Construction position');
+		for (const [slot, control] of stations) {
+			const ship = occupant(slot);
+			const station = FORMATION_SLOTS[slot];
+			const badge = control.querySelector('span');
+			if (badge) badge.textContent = ship ? 'P' + (ship.id + 1) : '+';
+			control.title = `${station.label} · ${ship ? 'P' + (ship.id + 1) + ' ' + HULLS[ship.hull].name : 'empty'}`;
+			control.setAttribute('aria-label', control.title);
+			control.setAttribute('aria-pressed', String(slot === current));
+			control.classList.toggle('occupied', !!ship);
+			control.classList.toggle('origin', moving && slot === selected);
+			control.disabled = !enabled;
+		}
+		choices.hidden = !!platform;
+		actions.hidden = !platform;
+		move.hidden = fit.hidden = moving;
+		cancel.hidden = confirm.hidden = !moving;
+		confirm.disabled = !enabled || !moving || selected === destination;
+		move.disabled = !enabled;
+		fit.disabled = !playing || !platform || platform.hp <= 0;
+		location.textContent = FORMATION_SLOTS[current].label;
+		if (platform) {
+			const name = 'P' + (platform.id + 1);
+			const hull = HULLS[platform.hull];
+			if (!moving) {
+				description.textContent = `${name} ${hull.name} · ${Math.ceil(platform.hp)}/${hull.hp} hull · ${hull.mounts} turret${hull.mounts === 1 ? '' : 's'}`;
+				return;
+			}
+			const other = occupant(current);
+			description.textContent = current === selected ? `Choose a destination for ${name}. Occupied stations swap ships.`
+				: other ? `Swap ${name} with P${other.id + 1} ${HULLS[other.hull].name}.` : `Move ${name} ${hull.name} here.`;
+			confirm.textContent = current === selected ? 'Choose destination' : other ? 'Confirm swap' : 'Confirm move';
+			return;
+		}
+		description.textContent = 'Empty position · Build a hull, then fit its guns.';
+		note.textContent = 'Hull purchases are permanent. Weapons cost extra.' + (reserve ? ` Keep ${reserve} salvage for your first gun.` : '');
+		for (const { control, kind } of hullButtons) {
+			const required = constructionCostRequirement(state, kind);
+			control.disabled = !enabled || state.salvage < required;
+			control.title = state.salvage < required ? `Need ${required} salvage` : 'Build hull; weapons cost extra';
+		}
+	};
+	return { select, selected: function () { return destination ?? selected; }, focusMove, cancelMove, update };
 };

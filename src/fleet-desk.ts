@@ -38,7 +38,7 @@ const panels = ['Guns', 'Formation', 'Supplies'] as const;
 type Panel = typeof panels[number];
 
 export const createFleetDesk = function (host: HTMLElement, getState: () => State, selected: () => number, order: (action: () => boolean) => void, signal: AbortSignal) {
-	const section = host.closest('section[data-inspector-content]');
+	const section = document.getElementById('fitting-desk');
 	if (!(section instanceof HTMLElement)) throw new Error('Missing fitting drawer');
 	const options = { signal };
 	const tabs = document.createElement('div'); tabs.className = 'fit-tabs';
@@ -75,16 +75,18 @@ export const createFleetDesk = function (host: HTMLElement, getState: () => Stat
 	let key = '';
 	const update = function () {
 		const state = getState();
-		const active = !!state.voyage && state.status === 'fitting';
-		host.hidden = group.hidden = !active;
+		const active = state.status === 'fitting';
+		host.hidden = !active;
+		group.hidden = !active || !state.voyage;
 		if (!active) { delete section.dataset['panel']; key = ''; return; }
-		if (!section.dataset['panel']) show('Guns');
+		if (!section.dataset['panel'] || (section.dataset['panel'] === 'Supplies' && !state.convoy?.reports?.length)) show('Guns');
 		const report = state.convoy?.reports?.at(-1);
 		const supplies = tabsByPanel[2]?.tab;
 		if (supplies) {
 			supplies.hidden = !report;
 			supplies.classList.toggle('ready', !!report && !report.support);
 		}
+		if (!state.voyage) { key = ''; return; }
 		const index = selected();
 		const mount = state.mounts[index];
 		const ship = state.convoy?.platforms.find(function (p) { return p.id === mount?.platform; });
