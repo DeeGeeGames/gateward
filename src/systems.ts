@@ -12,8 +12,8 @@ export const POWER_PRESETS = {
 	weapons: { engines: 2, weapons: 6, shields: 2 },
 	shields: { engines: 2, weapons: 2, shields: 6 },
 } as const;
-// Even with all reactor power in engines, the ark cannot outrun any enemy.
-export const ARK_MAX_SPEED = Math.min(...Object.values(ENEMIES).map(function (enemy) { return enemy.speed; })) / 2;
+// Even with all reactor power in engines, the ark cannot outrun any hostile ship.
+export const ARK_MAX_SPEED = Math.min(...Object.values(ENEMIES).filter(function (enemy) { return enemy.speed > 0; }).map(function (enemy) { return enemy.speed; })) / 2;
 export const ARK_SPEED_SCALE = ARK_MAX_SPEED / tactical(3) / REACTOR_UNITS;
 export const POWER_OUTPUTS = {
 	speedPerUnit: tactical(3) * ARK_SPEED_SCALE,

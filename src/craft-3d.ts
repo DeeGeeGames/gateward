@@ -23,7 +23,7 @@ const palette = function (hostile?: EnemyKind): Palette {
 	// Linear colors match build-ark.py. Faction color lives on plating and small
 	// recognition marks, leaving the same steel, dark seams and warm glazing.
 	const plates: Record<EnemyKind, Point3> = {
-		raider: [0.27, 0.16, 0.145], bomber: [0.29, 0.225, 0.14],
+		lock: [0.30, 0.18, 0.14], raider: [0.27, 0.16, 0.145], bomber: [0.29, 0.225, 0.14],
 		carrier: [0.24, 0.155, 0.16], armored: [0.235, 0.19, 0.25], flagship: [0.24, 0.155, 0.16],
 	};
 	return {

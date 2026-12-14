@@ -1,6 +1,7 @@
 export interface ControllerCommands {
 	readonly toggleDrawer: () => void;
 	readonly back: () => void;
+	readonly battleOrder?: (command: 'aegis' | 'lock' | 'overdrive') => void;
 	readonly nextTab: (direction: -1 | 1) => void;
 	readonly pause: () => void;
 	readonly camera?: (horizontal: number, vertical: number, zoom: number, deltaSeconds: number) => void;
@@ -62,7 +63,7 @@ export const createControllerUI = function (root: HTMLElement, commands: Control
 		const panel = scope();
 		const items = [...panel.querySelectorAll<HTMLElement>('button, select, input[type="range"], summary, a[href]')];
 		// The passage action stays beside the open ship drawer.
-		if (panel.id === 'inspector') items.push(...root.querySelectorAll<HTMLElement>('#depart, #cruise'));
+		if (panel.id === 'inspector') items.push(...root.querySelectorAll<HTMLElement>('#depart, #show-chart, #cruise'));
 		return items.filter(function (node) {
 			return !(node instanceof HTMLButtonElement || node instanceof HTMLSelectElement || node instanceof HTMLInputElement ? node.disabled : false) && visible(node);
 		});
@@ -118,6 +119,9 @@ export const createControllerUI = function (root: HTMLElement, commands: Control
 				// One command per poll avoids a simultaneous close and activation leaking into battle.
 				if (pressed.includes(9)) commands.pause();
 				else if (pressed.includes(1)) commands.back();
+				else if (pressed.includes(2)) commands.battleOrder?.('aegis');
+				else if (pressed.includes(10)) commands.battleOrder?.('lock');
+				else if (pressed.includes(11)) commands.battleOrder?.('overdrive');
 				else if (pressed.includes(3)) commands.toggleDrawer();
 				else if (pressed.includes(4)) commands.nextTab(-1);
 				else if (pressed.includes(5)) commands.nextTab(1);

@@ -1,19 +1,21 @@
+import { createLockTower, updateLockTower } from './lock-tower';
 import { createBackdrop } from './backdrop';
 import { createDeepSpace } from './deep-space';
 import { createConvoyCraft } from './convoy-craft';
-import { OPERATIONS } from './operations';
+import { createBeltVisuals } from './belt-visuals';
+import { createDestinationGate } from './destination-gate';
 import { MIN_CAMERA_ZOOM } from './combat-scale';
 import { FORMATION, FORMATION_RADII, FORMATION_SLOTS, HULLS, type Formation } from './formation';
 import { COMBAT_EFFECT_LIMIT, createCombatVisual } from './combat-feedback';
 import { bomberCue, placeBomberCue } from './bomber-cue';
 import { updateCraftTurrets } from './craft-3d';
-import { ACESFilmicToneMapping, AdditiveBlending, BufferAttribute, BufferGeometry, Color, ConeGeometry, DirectionalLight, DoubleSide, Group, HemisphereLight, IcosahedronGeometry, InstancedMesh, Line, LineBasicMaterial, LineDashedMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshStandardMaterial, MOUSE, Object3D, PCFShadowMap, Raycaster, RingGeometry, Scene, SphereGeometry, SRGBColorSpace, TorusGeometry, Vector2, Vector3, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, AdditiveBlending, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, Group, HemisphereLight, IcosahedronGeometry, InstancedMesh, Line, LineBasicMaterial, LineDashedMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshStandardMaterial, MOUSE, Object3D, PCFShadowMap, PlaneGeometry, Raycaster, RingGeometry, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createEnemy, createEscort, createTurret, disposeObject, type TurretVisual } from './actors-3d';
-import { DECK_HEIGHT, edgeIndicator, FLIGHT_HEIGHT, mountHeight, offsetView, pickEnemy, pickMount, resizeView, toScreen, toWorld, TURRET_HEIGHT, viewFor, type View } from './projection';
+import { DECK_HEIGHT, edgeIndicator, FLIGHT_HEIGHT, mountHeight, offsetView, pickEnemy, pickMount, resizeView, toScreen, toWorld, TURRET_HEIGHT, stackedTitle, viewFor, type View } from './projection';
 import { beaconFor, CRUISE_SPEED, journeyFor } from './journey';
-import { createConvoyState, coverageFor, ESCORTS, interdictionReason, passagesFor, type Enemy, type Point, type State } from './simulation';
+import { createConvoyState, coverageFor, ESCORTS, interdictionReason, operationFor, passagesFor, type Enemy, type Point, type State } from './simulation';
 import { SHIELD_CENTER, SHIELD_RADII } from './ship-config';
 import { createTrajectory, projectileHeight, type Trajectory } from './projectiles-3d';
 import { shieldAppearance } from './shield-view';
@@ -56,6 +58,8 @@ const visible = function (object: Object3D): boolean {
 export const createPresentation = async function (canvas: HTMLCanvasElement): Promise<Presentation> {
 	const scene = new Scene();
 	const deepSpace = createDeepSpace();
+	const gate = createDestinationGate();
+	const belts = createBeltVisuals(scene);
 	const carrier = new Group(); scene.add(carrier);
 	const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 	renderer.setClearColor('#070e17');
@@ -105,6 +109,9 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 		controls.removeEventListener('change', markLabelsDirty);
 		controls.dispose();
 		trajectories.clear();
+		belts.dispose();
+		gate.scene.traverse(function (object) { if (object instanceof InstancedMesh) object.dispose(); });
+		disposeObject(gate.scene); gate.scene.clear();
 		scene.traverse(function (object) { if (object instanceof DirectionalLight) object.shadow.dispose(); if (object instanceof InstancedMesh) object.dispose(); });
 		disposeObject(deepSpace.scene); deepSpace.scene.clear();
 		disposeObject(scene);
@@ -178,8 +185,26 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 	const drives = [1, 2, 3, 4].map(function (index) { return ark.getObjectByName(`Drive_${String(index).padStart(2, '0')}`); });
 	const plumes = drives.flatMap(function (drive) {
 		if (!drive) return [];
-		const plume = new Mesh(new ConeGeometry(11, 1, 12, 1, true), new MeshBasicMaterial({ color: '#9ed8e0', transparent: true, opacity: 0.24, depthWrite: false, blending: AdditiveBlending, side: DoubleSide }));
-		plume.rotation.z = Math.PI / 2; carrier.add(plume);
+		const plume = new Mesh(new PlaneGeometry(1, 56), new ShaderMaterial({
+			transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
+			vertexShader: `varying vec2 coord;
+			void main() {
+				coord = uv;
+				vec4 center = modelViewMatrix * vec4(position.x,0.0,0.0,1.0);
+				vec2 axis = modelViewMatrix[0].xy;
+				center.xy += normalize(vec2(-axis.y,axis.x)+vec2(0.00001)) * position.y;
+				gl_Position = projectionMatrix * center;
+			}`,
+			fragmentShader: `varying vec2 coord;
+			void main() {
+				float across = abs(coord.y - 0.5);
+				float glow = exp(-across*8.0);
+				float core = exp(-across*24.0);
+				vec3 color = vec3(0.12,0.90,1.0)*glow + vec3(0.9,1.0,1.0)*core;
+				gl_FragColor = vec4(color, coord.x*coord.x*(1.0-smoothstep(0.4,0.5,across)));
+			}`,
+		}));
+		carrier.add(plume);
 		return [{ plume, origin: drive.getWorldPosition(new Vector3()) }];
 	});
 	const shield = new Mesh(new SphereGeometry(1, 40, 24), new MeshBasicMaterial({ color: '#88f1e4', transparent: true, opacity: 0.065, depthWrite: false, blending: AdditiveBlending }));
@@ -193,12 +218,6 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 	const fieldPreview = circle('#d0e7a6', INTERDICTION_CONFIG.radius, 0.65, 2); fieldPreview.visible = false; scene.add(fieldPreview);
 	const placementRange = circle('#d7bf89', INTERDICTION_CONFIG.maxRange, 0.18, 1); placementRange.position.y = FLIGHT_HEIGHT; placementRange.visible = false; carrier.add(placementRange);
 	const priority = circle('#f4d68a', 1, 0.9, 0.025); scene.add(priority);
-	const gate = new Group();
-	for (const [radius, tube, color] of [[170, 9, '#234c4b'], [150, 3, '#83dfcb']] as const) {
-		const torus = new Mesh(new TorusGeometry(radius, tube, 10, 96), new MeshStandardMaterial({ color, emissive: color, emissiveIntensity: radius === 150 ? 0.6 : 0.05, roughness: 0.6, metalness: 0.4 }));
-		torus.rotation.y = Math.PI / 2; gate.add(torus);
-	}
-	scene.add(gate);
 	const beacons = Array.from({ length: 7 }, function (_, index) {
 		const group = new Group();
 		for (const across of [-140, 140]) {
@@ -242,7 +261,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 		const anchor = fleetCamera.update(ship, delta, reducedMotion);
 		if (!cameraAnchor.equals(anchor)) {
 			view.camera.position.add(anchor.clone().sub(cameraAnchor));
-			controls.target.copy(anchor); cameraAnchor.copy(anchor); labelsDirty = true;
+			controls.target.copy(anchor); cameraAnchor.copy(anchor);
 		}
 		if (carrierAngle !== state.ark.angle) { carrierAngle = state.ark.angle; labelsDirty = true; }
 		carrier.position.set(state.ark.x, 0, state.ark.y); carrier.rotation.y = -state.ark.angle;
@@ -289,13 +308,20 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 		labelsDirty = false;
 	};
 	const text = function (value: string, point: Point, fill: string, size = 10) {
-		ctx.font = `${size}px ui-monospace, monospace`; ctx.textAlign = 'center'; ctx.fillStyle = fill; ctx.fillText(value, point.x, point.y);
+		ctx.font = `${size}px ui-monospace, monospace`; ctx.textAlign = 'center'; ctx.fillStyle = fill;
+		ctx.lineWidth = 3; ctx.strokeStyle = '#081219d9'; ctx.strokeText(value, point.x, point.y);
+		ctx.fillText(value, point.x, point.y);
 	};
 	const drawLabels = function (state: State, selected: number, selectedSlot?: Formation) {
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, view.width, view.height);
-		drawTacticalRing(ctx, state, view);
-		for (const [value, point] of [['PORT', { x: 0, y: -380 }], ['STARBOARD', { x: 0, y: 380 }], ['BOW →', { x: 420, y: 0 }], ['← ASTERN', { x: -420, y: 0 }]] as const) text(value, toScreen(worldPoint(state, point), view), '#63818f', view.width < 650 ? 8 : 10);
-		for (const [index, mount] of state.mounts.entries()) {
+		const fitting = state.status === 'fitting';
+		const closeUp = view.scale >= 0.35;
+		const compact = view.scale < 0.15;
+		if (!fitting) drawTacticalRing(ctx, state, view);
+		if (fitting && !compact) {
+			for (const [value, point] of [['PORT', { x: 0, y: -380 }], ['STARBOARD', { x: 0, y: 380 }], ['BOW', { x: 420, y: 0 }], ['ASTERN', { x: -420, y: 0 }]] as const) text(value, toScreen(worldPoint(state, point), view), '#63818f', view.width < 650 ? 8 : 10);
+		}
+		if (fitting && closeUp) for (const [index, mount] of state.mounts.entries()) {
 			if (!mountVisibility[index]) continue;
 			const point = toScreen(mountWorld(state, mount), view, mountHeight(mount) + 12);
 			text(String(index + 1), { x: point.x, y: point.y - 10 }, selected === index ? '#e1f3c1' : '#b4c8d4', view.width < 650 ? 10 : 11);
@@ -304,14 +330,16 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			for (const [index, slot] of FORMATION.entries()) {
 				if (state.convoy.platforms.some(function (platform) { return platform.slot === slot; })) continue;
 				const point = toScreen(worldPoint(state, FORMATION_SLOTS[slot]), view, DECK_HEIGHT);
-				text('+', point, slot === selectedSlot ? '#f4d68a' : '#9bc8d3', 22);
+				text('+', { x: point.x, y: point.y + (compact ? 5 : 7) }, slot === selectedSlot ? '#f4d68a' : '#a7d4df', compact ? 16 : 20);
+				if (compact) continue;
 				text(`${index < 6 ? 'INNER' : 'MID'} ${index < 6 ? index + 1 : index - 5}`, { x: point.x, y: point.y + 20 }, slot === selectedSlot ? '#f4d68a' : '#91b1bd', 10);
 			}
 		}
 		for (const platform of state.convoy?.platforms ?? []) {
 			if (platform.hp <= 0) continue;
-			const at = toScreen(worldPoint(state, FORMATION_SLOTS[platform.slot]), view, DECK_HEIGHT + 110);
-			text(`P${platform.id + 1} / ${HULLS[platform.hull].name.toUpperCase()}`, at, state.mounts[selected]?.platform === platform.id ? '#ebd49b' : '#b4c8d4', 10);
+			const at = toScreen(worldPoint(state, FORMATION_SLOTS[platform.slot]), view, DECK_HEIGHT + 95);
+			if (compact) at.y -= 6;
+			text(compact || !fitting ? `P${platform.id + 1}` : `P${platform.id + 1} / ${HULLS[platform.hull].name.toUpperCase()}`, at, state.mounts[selected]?.platform === platform.id ? '#ebd49b' : '#b4c8d4', 10);
 			if (state.status === 'running' || platform.hp < HULLS[platform.hull].hp) {
 				const health = platform.hp / HULLS[platform.hull].hp;
 				ctx.fillStyle = '#24343e'; ctx.fillRect(at.x - 22, at.y + 5, 44, 3);
@@ -329,10 +357,26 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			if (intel === 'detected') text('?', toScreen(enemy, view, (enemy.z ?? 0) + FLIGHT_HEIGHT + 36), '#d7bf89', 12);
 			const cue = bomberCue(state, enemy);
 			const anchor = toScreen(enemy, view, (enemy.z ?? 0) + FLIGHT_HEIGHT + 52);
-			const cueAt = cue && !edgeIndicator(enemy, view) ? placeBomberCue(anchor, view.width, view.height, cuePositions) : undefined;
+			// Keep the warning clear of the drawer rail. Simultaneous bomber
+			// volleys share one countdown when their release times coincide.
+			const repeated = state.voyage && cues.some(function (other) { return other.text === cue?.text; });
+			const cueAt = cue && !repeated && (!state.voyage || enemy.bomberAttack) && cuePositions.length < (view.width < 650 ? 2 : 4) && !edgeIndicator(enemy, view)
+				? placeBomberCue(anchor, view.width - (view.width < 650 ? 60 : 80), view.height, cuePositions) : undefined;
 			if (cue && cueAt) {
 				cuePositions.push(cueAt);
 				cues.push({ ...cue, point: cueAt, anchor });
+			}
+			if (intel === 'classified' && enemy.kind === 'lock') {
+				const at = toScreen(enemy, view, FLIGHT_HEIGHT + 140);
+				text('LOCK', { x: at.x, y: at.y - 10 }, '#ffb080', 11);
+				ctx.fillStyle = '#142332'; ctx.fillRect(at.x - 28, at.y - 6, 56, 3);
+				ctx.fillStyle = '#ff9762'; ctx.fillRect(at.x - 28, at.y - 6, 56 * enemy.hp / enemy.maxHp, 3);
+				continue;
+			}
+			if (intel === 'classified' && !closeUp) {
+				const at = toScreen(enemy, view, FLIGHT_HEIGHT + (enemy.z ?? 0));
+				ctx.fillStyle = '#ff9a76';
+				ctx.beginPath(); ctx.moveTo(at.x - 3.5, at.y + 6); ctx.lineTo(at.x, at.y + 9); ctx.lineTo(at.x + 3.5, at.y + 6); ctx.fill();
 			}
 			if (intel === 'classified' && (enemy.hp < enemy.maxHp || enemy.kind === 'flagship' || enemy.kind === 'carrier')) {
 				const at = toScreen(enemy, view, (enemy.z ?? 0) + FLIGHT_HEIGHT + (enemy.kind === 'carrier' ? 58 : enemy.kind === 'flagship' ? 100 : 40)); const width = enemy.kind === 'carrier' || enemy.kind === 'flagship' ? 90 : 32;
@@ -340,12 +384,12 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 				ctx.fillStyle = '#e78b82'; ctx.fillRect(at.x - width / 2, at.y, width * Math.max(0, enemy.hp / enemy.maxHp), 3);
 			}
 		}
-		for (const escort of state.escorts) if (escort.sector) text(`G${escort.id} · ${escort.sector}`, toScreen(escort, view, (escort.z ?? 0) + FLIGHT_HEIGHT + 42), '#a6d4d9', 9);
+		for (const escort of state.escorts) if (escort.sector && closeUp) text(`G${escort.id} · ${escort.sector}`, toScreen(escort, view, (escort.z ?? 0) + FLIGHT_HEIGHT + 42), '#a6d4d9', 9);
 		for (const escort of state.escorts) if (escort.hp < ESCORTS[escort.kind].hp) { const at = toScreen(escort, view, (escort.z ?? 0) + FLIGHT_HEIGHT + 29); ctx.fillStyle = '#89d5de'; ctx.fillRect(at.x - 13, at.y, 26 * Math.max(0, escort.hp / ESCORTS[escort.kind].hp), 3); }
 		const activeField = state.systems.interdiction.field; const position = activeField?.world;
 		if (position && activeField) text(`INTERDICTION · ${Math.ceil(activeField.remaining)}s`, toScreen(position, view, FLIGHT_HEIGHT + 30), '#d7bf89', 10);
-		for (let i = 0; i <= 6; i++) { const point = beaconFor(i, state); if (Math.abs(point.x - state.ark.x) > 950) continue; text(i === 0 ? 'DEPARTURE' : i === 6 ? 'FINAL APPROACH' : `NAV ${String(i).padStart(2, '0')}`, toScreen({ x: point.x, y: point.y + 180 }, view, -5), '#6e939f', 9); }
-		if (journeyFor(state).remaining <= 1100) text(state.convoy ? OPERATIONS[state.convoy.operation ?? 'kepler'].destination.toUpperCase() : 'KEPLER GATE', toScreen({ x: state.routeOrigin.x + state.systems.routeLength, y: state.routeOrigin.y }, view, 220), '#83dfcb');
+		if (!fitting && !compact) for (let i = 0; i <= 6; i++) { const point = beaconFor(i, state); if (Math.abs(point.x - state.ark.x) < 310 || Math.abs(point.x - state.ark.x) > 950) continue; text(i === 0 ? 'DEPARTURE' : i === 6 ? 'FINAL APPROACH' : `NAV ${String(i).padStart(2, '0')}`, toScreen({ x: point.x, y: point.y + 180 }, view, -5), '#6e939f', 9); }
+		if (journeyFor(state).remaining <= 1100 && state.messageTime <= 0) text(state.convoy ? operationFor(state).destination.toUpperCase() : 'KEPLER GATE', toScreen({ x: state.routeOrigin.x + state.systems.routeLength, y: state.routeOrigin.y }, view, 220), '#83dfcb');
 		// Attack cues sit above decorative navigation and other contact labels.
 		for (const cue of cues) {
 			const cueAt = cue.point; const anchor = cue.anchor;
@@ -366,17 +410,24 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 				cinematicView = cinematic;
 				controls.disconnect(); controls.connect(canvas); controls.reset();
 				focus = 'ark'; cameraAnchor.set(0, 0, 0); fleetCamera.reset(); cameraTime = performance.now(); labelsDirty = true;
-				if (cinematic) { controls.rotateUp(controls.getPolarAngle() - 1.08); controls.update(); }
+				if (cinematic) {
+					controls.rotateLeft(controls.getAzimuthalAngle() + 0.83);
+					controls.rotateUp(controls.getPolarAngle() - 1.04);
+					controls.update();
+				}
 			}
 			if (cinematic) {
-				view.camera.zoom = view.width < 650 ? 0.42 : 0.48; view.camera.updateProjectionMatrix();
-				screenOffsetX = view.width < 650 ? 0 : -view.width * 0.07;
-				screenOffsetY = -view.height * 0.12;
+				const mobile = stackedTitle(view);
+				const span = Math.min(view.width * (mobile ? 0.77 : 0.43), view.height * (mobile ? 0.375 : 0.72));
+				view.camera.zoom = span / 525 * (view.camera.right - view.camera.left) / view.width;
+				view.camera.updateProjectionMatrix();
+				screenOffsetX = view.width * (mobile ? 0.025 : -0.19);
+				screenOffsetY = view.height * (mobile ? 0.294 : -0.118);
 			}
 			const fitting = !cinematic && !!state.convoy && state.status === 'fitting';
 			const usingScoutZoom = fittingView && view.camera.zoom === scoutZoom;
+			if (!cinematic && view.width <= 600 && view.height > 500) screenOffsetX = Math.max(screenOffsetX, 22);
 			if (fitting) {
-				if (view.width <= 600 && view.height > 500) screenOffsetX = Math.max(screenOffsetX, 22);
 				if (view.height <= 500) screenOffsetY -= 48;
 				const passage = passagesFor(state)[state.wave];
 				const flank = passage?.threats.reduce(function (furthest, threat) { return Math.max(furthest, Math.abs(threat.y)); }, 1) ?? 1;
@@ -393,7 +444,13 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 				controls.minZoom = MIN_CAMERA_ZOOM;
 			}
 			if (state.status === 'running' && fittingView) {
-				view.camera.zoom = usingScoutZoom ? 0.28 : Math.max(MIN_CAMERA_ZOOM, view.camera.zoom);
+				// Preserve an orbit or zoom the player chose during planning.
+				const behind = Math.abs(controls.getAzimuthalAngle() + Math.PI / 2) < 0.01;
+				if (usingScoutZoom && behind && state.voyage && !reducedMotion) {
+					controls.rotateLeft(-0.34); controls.update();
+				}
+				const cruiseZoom = state.voyage ? (view.width < 370 ? 0.3 : 0.335) : 0.28;
+				view.camera.zoom = usingScoutZoom ? cruiseZoom : Math.max(MIN_CAMERA_ZOOM, view.camera.zoom);
 				view.camera.updateProjectionMatrix();
 				labelsDirty = true;
 			}
@@ -404,6 +461,8 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			}
 			followFleet(state, reducedMotion); updateRoute(state); controls.enabled = controlsEnabled && !cinematic; controls.update();
 			syncFleet(state);
+			fill.intensity = cinematic ? 3.25 : 1.6;
+			if (cinematic) fill.position.set(state.ark.x + 450, 75, state.ark.y + 110);
 			formation.visible = !cinematic && !!state.convoy && state.status === 'fitting';
 			for (const { slot, marker } of slotMarkers) {
 				marker.visible = !state.convoy?.platforms.some(function (platform) { return platform.slot === slot; });
@@ -412,16 +471,24 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			for (const platform of state.convoy?.platforms ?? []) {
 				const hull = platforms.get(platform.id); if (!hull) continue;
 				const station = FORMATION_SLOTS[platform.slot];
-				hull.root.position.set(station.x, DECK_HEIGHT - 15, station.y);
-				hull.update(platform.hp, state.mounts[selected]?.platform === platform.id, state.status === 'running', state.time, reducedMotion);
+				if (cinematic) {
+					const port = platform.id % 2 === 0;
+					hull.root.position.set(port ? -94 : 95, port ? 40 : -28, port ? -207 : 210);
+				} else hull.root.position.set(station.x, DECK_HEIGHT - 15, station.y);
+				hull.update(platform.hp, state.mounts[selected]?.platform === platform.id, cinematic || state.status === 'running', state.time, reducedMotion);
+				if (cinematic && platform.id > 1) hull.root.visible = false;
 			}
 			for (const [index, turret] of turrets.entries()) {
 				const mount = state.mounts[index]; if (!mount) continue;
 				if (turret.root.position.x !== mount.x || turret.root.position.z !== mount.y) labelsDirty = true;
-				turret.root.visible = mount.platform === undefined || !!state.convoy?.platforms.some(function (platform) { return platform.id === mount.platform && platform.hp > 0; });
+				turret.root.visible = mount.platform === undefined || !cinematic && !!state.convoy?.platforms.some(function (platform) { return platform.id === mount.platform && platform.hp > 0; });
 				const origin = mountWorld(state, mount);
 				const beam = state.status === 'running' && state.shots.some(function (shot) { return shot.beamFrom?.x === origin.x && shot.beamFrom.y === origin.y; });
 				const firing = state.status === 'running' ? state.effects.reduce<State['effects'][number] | undefined>(function (latest, effect) { return effect.feedback?.kind === 'muzzle' && effect.feedback.mount === index && effect.feedback.weapon === mount.weapon ? effect : latest; }, undefined) : undefined;
+				if (cinematic) {
+					turret.update({ ...mount, weapon: mount.x > 50 ? 'rail' : mount.x < -50 ? 'missile' : 'flak', aim: Math.sign(mount.y) * 0.28, level: 2 }, false);
+					continue;
+				}
 				turret.update(mount, selected === index, { strength: beam ? 0.65 : firing ? firing.life / firing.maxLife : 0, beam }, reducedMotion);
 			}
 			const journey = journeyFor(state);
@@ -432,14 +499,15 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 				fieldPreview.position.set(placement.x, FLIGHT_HEIGHT, placement.y);
 				if (fieldPreview.material instanceof MeshBasicMaterial) fieldPreview.material.color.set(interdictionReason(state, placement) ? '#f19686' : '#d0e7a6');
 			}
+			const thrust = cinematic ? 1.9 : journey.speed / CRUISE_SPEED;
 			const flicker = reducedMotion ? 0 : Math.sin(state.time * 17) * 4;
-			for (const drive of drives) if (drive) drive.traverse(function (object) { if (object instanceof Mesh) { const materials = Array.isArray(object.material) ? object.material : [object.material]; for (const material of materials) if (material instanceof MeshStandardMaterial) material.emissiveIntensity = journey.speed > 0 ? 3.2 + flicker * 0.05 : 1.5; } });
-			for (const { plume, origin } of plumes) { const length = (58 + flicker) * journey.speed / CRUISE_SPEED; plume.visible = journey.speed > 0; plume.scale.y = length; plume.position.set(origin.x - length / 2 - 2, origin.y, origin.z); }
+			for (const drive of drives) if (drive) drive.traverse(function (object) { if (object instanceof Mesh) { const materials = Array.isArray(object.material) ? object.material : [object.material]; for (const material of materials) if (material instanceof MeshStandardMaterial) material.emissiveIntensity = thrust > 0 ? 3.2 + flicker * 0.05 : 1.5; } });
+			for (const { plume, origin } of plumes) { const length = (58 + flicker) * thrust; plume.visible = thrust > 0; plume.scale.x = length; plume.position.set(origin.x - length / 2 - 2, origin.y, origin.z); }
 			const shieldView = shieldAppearance(state);
 			shield.visible = shieldView.aegisVisible; energyShield.visible = shieldView.energyVisible;
 			energyShield.material.opacity = shieldView.energyOpacity; energyShield.material.color.set(shieldView.energyColor);
 			const mount = state.mounts[selected];
-			range.visible = !cinematic && !!mount?.weapon;
+			range.visible = !cinematic && !!mount?.weapon && (fitting || !state.voyage || screenOffsetX > 0);
 			range.material.opacity = fitting ? 0.72 : 0.22;
 			if (mount?.weapon) {
 				const coverage = coverageFor(state, mount); const signature = `${selected}/${coverage.range}/${coverage.arc}/${coverage.center}`;
@@ -461,7 +529,19 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 				if (!marker && detected) { marker = new Mesh(new IcosahedronGeometry(11, 0), new MeshBasicMaterial({ color: '#edbc7e', wireframe: true })); detectedMarkers.set(enemy.id, marker); targets.set(marker, { kind: 'enemy', id: enemy.id }); scene.add(marker); }
 				if (marker) { marker.visible = detected; marker.position.set(enemy.x, FLIGHT_HEIGHT + (enemy.z ?? 0), enemy.y); }
 			}
-			for (const enemy of state.enemies) { let model = enemyModels.get(enemy.id); if (!model) { model = createEnemy(enemy, enemyCarrier); enemyModels.set(enemy.id, model); targets.set(model, { kind: 'enemy', id: enemy.id }); scene.add(model); } model.visible = enemyVisibility(state, enemy) === 'model'; updateCraftTurrets(model, enemy.turretAim); model.position.set(enemy.x, FLIGHT_HEIGHT + (enemy.z ?? 0), enemy.y); model.rotation.y = -(enemy.flight?.angle ?? Math.atan2(state.ark.y - enemy.y, state.ark.x - enemy.x)); model.rotation.z = enemy.flight?.pitch ?? 0; }
+			for (const enemy of state.enemies) {
+				let model = enemyModels.get(enemy.id);
+				if (!model) {
+					model = enemy.kind === 'lock' ? createLockTower() : createEnemy(enemy, enemyCarrier);
+					enemyModels.set(enemy.id, model); targets.set(model, { kind: 'enemy', id: enemy.id }); scene.add(model);
+				}
+				model.visible = enemyVisibility(state, enemy) === 'model';
+				if (enemy.kind === 'lock') { updateLockTower(model, enemy, state, reducedMotion); continue; }
+				updateCraftTurrets(model, enemy.turretAim);
+				model.position.set(enemy.x, FLIGHT_HEIGHT + (enemy.z ?? 0), enemy.y);
+				model.rotation.y = -(enemy.flight?.angle ?? Math.atan2(state.ark.y - enemy.y, state.ark.x - enemy.x));
+				model.rotation.z = enemy.flight?.pitch ?? 0;
+			}
 			const liveEscorts = new Set(state.escorts.map(function (escort) { return escort.id; }));
 			for (const [id, model] of escortModels) if (!liveEscorts.has(id)) { scene.remove(model); targets.delete(model); disposeObject(model); escortModels.delete(id); }
 			for (const escort of state.escorts) { let model = escortModels.get(escort.id); if (!model) { model = createEscort(escort); escortModels.set(escort.id, model); targets.set(model, { kind: 'fleet', id: `escort:${escort.id}` }); scene.add(model); } updateCraftTurrets(model, escort.turretAim); model.position.set(escort.x, FLIGHT_HEIGHT + (escort.z ?? 0), escort.y); model.rotation.y = -escort.angle; model.rotation.z = escort.flight?.pitch ?? 0; }
@@ -481,13 +561,17 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			const activeEffects = combatVisible ? state.effects.filter(function (effect) { return effect.feedback?.kind !== 'muzzle'; }).slice(-COMBAT_EFFECT_LIMIT) : [];
 			while (effects.length < activeEffects.length) { const visual = createCombatVisual(); scene.add(visual.root); effects.push(visual); }
 			for (const [index, visual] of effects.entries()) { const effect = activeEffects[index]; visual.root.visible = !!effect; if (effect) visual.update(effect, state, reducedMotion); }
-			gate.visible = journey.remaining <= 1100; gate.position.set(state.routeOrigin.x + state.systems.routeLength, 25, state.routeOrigin.y);
+			gate.update(view, state, journey.remaining, cinematic, reducedMotion);
+			belts.update(state, reducedMotion);
 			for (const [index, beacon] of beacons.entries()) { const at = beaconFor(index, state); beacon.position.set(at.x, 0, at.y); beacon.visible = !cinematic && Math.abs(at.x - state.ark.x) <= 1100; }
 			course.visible = !cinematic;
 			updateBackdrop(state, view, cinematic);
 			overlay.hidden = cinematic;
-			scene.updateMatrixWorld(true); updateVisibility(state); deepSpace.update(view);
+			scene.updateMatrixWorld(true); if (!cinematic && state.status === 'fitting' && view.scale >= 0.35) updateVisibility(state);
+			const passage = state.voyage ? Math.max(0, state.wave - (state.status === 'fitting' ? 0 : 1)) : -1;
+			deepSpace.update(view, passage, cinematic, journey.progress, reducedMotion);
 			renderer.clear(); renderer.render(deepSpace.scene, deepSpace.camera); renderer.clearDepth();
+			if (gate.scene.visible) { renderer.render(gate.scene, view.camera); renderer.clearDepth(); }
 			renderer.render(scene, view.camera); if (!cinematic) drawLabels(state, selected, selectedSlot);
 		},
 		orbitCamera: function (horizontal, vertical, zoom, deltaSeconds) {

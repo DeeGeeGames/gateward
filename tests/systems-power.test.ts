@@ -132,8 +132,10 @@ describe('distance-based completion', function () {
 });
 
 
-test('even maximum healthy engine power is half the slowest enemy speed; damage and allocations only reduce it', function () {
-	const slowest = Math.min(...Object.values(ENEMIES).map(function (enemy) { return enemy.speed; }));
+test('even maximum healthy engine power is half the slowest hostile ship speed, excluding stationary gate locks', function () {
+	const { lock, ...ships } = ENEMIES;
+	expect(lock.speed).toBe(0);
+	const slowest = Math.min(...Object.values(ships).map(function (enemy) { return enemy.speed; }));
 	const state = quiet();
 	for (const engines of [0, 2, 4, 6, 10]) {
 		setAllocation(state, { engines, weapons: 10 - engines, shields: 0 });

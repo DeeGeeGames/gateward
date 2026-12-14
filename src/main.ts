@@ -1,3 +1,8 @@
+import { beltStatus } from './belts';
+import { createFleetDesk } from './fleet-desk';
+import { renderChart, renderLogbook } from './navigation';
+import { chooseRoute, createVoyage, overdrive, voyageFireRate } from './voyage';
+import { archiveVoyage, CHECKPOINT_KEY, createCheckpointSlot, voyageRecord, type SaveStatus } from './voyage-storage';
 import { createDemoUI } from './demo-ui';
 import { applyDoctrine } from './doctrines';
 import { readPreferences, savePreferences } from './preferences';
@@ -19,7 +24,7 @@ import { advanceCruise, canCruise, CRUISE_SPEED, STEP_SECONDS } from './passage-
 import { createEscortPanel } from './escort-panel';
 import { attachFullscreen } from './fullscreen';
 import { mountGame } from '../shared/lifecycle';
-import { launchPassage, operationFor, passageHadLosses, passagesFor, PASSAGE_SECONDS, createConvoyState, build, contactWarning, craftCount, deploy, interdictionReason, placeInterdiction, ESCORTS, invested, MAX_HULL, notify, pulse, REPAIR_CREWS, repair, repairSensors, setPriority, sell, step, upgrade, upgradeCost, WEAPONS, type Point, type Weapon } from './simulation';
+import { launchPassage, operationFor, passageHadLosses, passagesFor, PASSAGE_SECONDS, createConvoyState, build, contactWarning, craftCount, deploy, escortFundsReason, interdictionReason, placeInterdiction, ESCORTS, invested, MAX_HULL, notify, pulse, REPAIR_CREWS, repair, repairSensors, setPriority, sell, step, upgrade, upgradeCost, WEAPONS, type Point, type State, type Weapon } from './simulation';
 import { worldPoint } from './space';
 import { createPresentation } from './presentation';
 import { journeyFor } from './journey';
@@ -48,7 +53,7 @@ const shutdown = await mountGame('game', async function (container) {
 		build: element('build-options'), upgradeOptions: element('upgrade-options'), upgrade: button('upgrade'), sell: button('sell'),
 		escorts: element('escort-count'), depart: button('depart'), cruise: button('cruise'), combatHint: element('combat-hint'), pause: button('pause'), speed: button('speed'), coverage: button('escort-coverage'),
 		pulse: button('pulse'), pulseInfo: element('pulse-info'), pulseState: element('pulse-state'), repair: button('repair'), repairInfo: element('repair-info'),
-		brief: element('brief'), pausePanel: element('pause-panel'), result: element('result'), message: element('message'), hint: element('field-hint'), clear: button('clear-target'),
+		chart: element('chart'), brief: element('brief'), pausePanel: element('pause-panel'), result: element('result'), message: element('message'), hint: element('field-hint'), clear: button('clear-target'),
 	};
 	const mountButtons: HTMLButtonElement[] = [];
 	const syncMountButtons = function () {
@@ -66,6 +71,23 @@ const shutdown = await mountGame('game', async function (container) {
 	let preferences = readPreferences();
 	let restartIntent: 'restart' | 'menu' | undefined;
 	let selectedOperation: OperationId = 'kepler';
+	let voyageMode = true;
+	let chartOpen = false;
+	const slot = createCheckpointSlot();
+	let saveStatus: SaveStatus = 'unavailable';
+	let resumeState = slot.read();
+	const difficulty = element('difficulty');
+	if (!(difficulty instanceof HTMLSelectElement)) throw new Error('Missing difficulty selector');
+	const saveFit = function () {
+		if (state.voyage && !briefing && state.status === 'fitting') saveStatus = slot.save(state);
+	};
+	const modalRoot = function () {
+		if (briefing) return ui.brief;
+		if (paused) return ui.pausePanel;
+		if (chartOpen) return ui.chart;
+		if (!ui.result.hidden) return ui.result;
+		return radarOpen ? radarHost : undefined;
+	};
 	const newState = function () { return createConvoyState(selectedOperation); };
 	let state = newState(); let selected = 0; let paused = false; let briefing = true; let speed = 1; let cruising = false;
 	let placement: Point | undefined;
@@ -113,17 +135,23 @@ const shutdown = await mountGame('game', async function (container) {
 		const target = inspectorReturn?.isConnected && !inspectorReturn.closest('[hidden]') ? inspectorReturn : element('coverage-tab');
 		target.focus({ preventScroll: true });
 	};
-	const available = function () { return contextAvailable && state.focused && !briefing && !paused && (state.status === 'fitting' || state.status === 'running'); };
+	const available = function () { return contextAvailable && state.focused && !briefing && !paused && !chartOpen && (state.status === 'fitting' || state.status === 'running'); };
 	const focusCanvas = function () { for (const child of container.children) if (child instanceof HTMLElement) child.inert = false; if (radarOpen) { for (const child of container.children) if (child instanceof HTMLElement && child !== radarHost && child !== ui.pausePanel && child !== ui.result && child !== ui.brief) child.inert = true; radar.focus(); } else canvas.focus({ preventScroll: true }); };
 	const setPause = function (value: boolean) {
 		restartIntent = undefined; element('restart-warning').hidden = true;
 		if (briefing || state.status === 'won' || state.status === 'lost') return;
 		if (!value && !contextAvailable) return;
-		if (value) { stopCruise(); contextActions.close(); pointers.clear(); multiTouch = false; presentation.cancelInteraction(); }
+		if (value) {
+			saveFit();
+			label(element('pause-intro'), !state.voyage ? 'The convoy is safe while paused.' : saveStatus === 'saved' ? 'Saved on this device. Continue from the last fitting stop.' : saveStatus === 'conflict' ? 'Another tab changed the checkpoint. This tab will continue without saving.' : 'Local saving unavailable. Keep this tab open to continue.');
+			stopCruise(); contextActions.close(); pointers.clear(); multiTouch = false; presentation.cancelInteraction(); }
 		audio.setActive(!value && state.focused && !document.hidden && contextAvailable);
 		ui.pausePanel.inert = false; radarHost.inert = value;
 		paused = value; state.paused = value; placement = undefined; accumulator = 0; ui.pausePanel.hidden = !paused;
-		if (paused) button('resume').focus({ preventScroll: true }); else focusCanvas();
+		ui.chart.hidden = !chartOpen || paused;
+		if (paused) button('resume').focus({ preventScroll: true });
+		else if (chartOpen) { ui.chart.inert = false; focusChart(); }
+		else focusCanvas();
 	};
 	const presentation = await createPresentation(canvas);
 	const focusShip = function (id: FleetFocus) {
@@ -170,40 +198,79 @@ const shutdown = await mountGame('game', async function (container) {
 	canvas.addEventListener('webglcontextlost', function () { contextAvailable = false; setPause(true); notify(state, 'Graphics interrupted. Voyage paused until the display is restored.'); }, options);
 	canvas.addEventListener('webglcontextrestored', function () { contextAvailable = true; notify(state, 'Display restored. Resume when ready.'); }, options);
 	button('reset-camera').addEventListener('click', function () { presentation.resetCamera(); if (!paused) focusCanvas(); }, options);
-	const restart = function () {
+	const focusChart = function () {
+		const route = ui.chart.querySelector<HTMLButtonElement>('.plotted') ?? ui.chart.querySelector<HTMLButtonElement>('.branch');
+		route?.focus({ preventScroll: true });
+	};
+	const openChart = function () {
+		if (!state.voyage || !available() || state.status !== 'fitting') return;
+		setRadar(false); closeInspector(); contextActions.close(); cancelPlacement();
+		chartOpen = true; ui.chart.hidden = false; ui.chart.inert = false;
+		saveFit();
+		renderChart(state, saveStatus, function (branch) {
+			if (!chartOpen || !chooseRoute(state, branch)) return;
+			chartOpen = false; ui.chart.hidden = true;
+			audio.play('order'); saveFit(); presentation.resetCamera();
+			openInspector('mounts');
+			desk.show('Guns');
+			focusCanvas();
+			notify(state, state.wave ? 'Refit before launch. Supplies are available for this stop.' : 'Select a ship to move it or a mount to change its gun.');
+		});
+		ui.chart.scrollTop = 0; focusChart();
+	};
+	const start = function (next: State) {
 		stopCruise();
 		contextActions.close(); audio.reset(); tensionUntil = 0;
 		setRadar(false); radar.reset();
 		pointers.clear(); multiTouch = false;
-		placement = undefined; state = newState(); selected = 0; paused = false; briefing = false; speed = 1; accumulator = 0;
-		const doctrine = demoUI.doctrine(); if (doctrine) applyDoctrine(state, doctrine);
+		placement = undefined; state = next; selected = 0; paused = false; briefing = false; speed = 1; accumulator = 0;
+		// The title hides the other panels via CSS. Reveal the chart before
+		// assigning initial keyboard and gamepad focus, ahead of the next frame.
+		container.dataset['screen'] = state.status;
+		chartOpen = false; ui.chart.hidden = true;
 		// Open fitted convoys on a frigate's outward arc in the fleet overview.
 		selectMount(Math.max(0, state.mounts.findIndex(function (mount) { return mount.platform !== undefined && !!mount.weapon; })));
 		restartIntent = undefined; element('restart-warning').hidden = true;
 		ui.pausePanel.hidden = true; ui.result.hidden = true; ui.brief.hidden = true; inspectedContact = undefined; openInspector('mounts'); focusCanvas();
 		presentation.resetCamera();
+		saveFit();
+		if (state.voyage && state.voyage.path.length === state.wave) openChart();
+		else if (state.voyage) desk.show('Guns');
+	};
+	const restart = function (reroll = false) {
+		const previous = !briefing ? state.voyage : undefined;
+		const doctrine = previous ? state.convoy?.doctrine : demoUI.doctrine();
+		const seed = previous && !reroll ? previous.seed : Math.floor(Math.random() * 900000) + 100000;
+		const next = voyageMode ? createVoyage(seed, previous?.veteran ?? difficulty.value === 'veteran') : newState();
+		if (doctrine) applyDoctrine(next, doctrine);
+		start(next);
 	};
 	const order = function (action: () => boolean) {
 		if (!available()) return;
 		stopCruise();
 		if (!action()) notify(state, 'Order unavailable. Check salvage, capacity, or cooldown.');
-		else { syncAudio(); audio.play('order'); }
+		else { saveFit(); syncAudio(); audio.play('order'); }
 	};
 	const selectMount = function (index: number, follow = state.status !== 'fitting') {
 		selected = index;
+		if (state.voyage && state.status === 'fitting') desk.show('Guns');
 		const mount = state.mounts[index];
 		if (mount && follow) focusShip(mount.platform === undefined ? 'ark' : `platform:${mount.platform}`);
 		const platform = state.convoy?.platforms.find(function (platform) { return platform.id === mount?.platform; });
 		if (platform) shipyard.select(platform.slot);
 	};
+	const desk = createFleetDesk(element('quick-yard'), function () { return state; }, function () { return selected; }, order, abort.signal);
 	const shipyard = createShipyardPanel(element('platform-formation'), function () { return state; }, available, order, function (index) { selectMount(index); inspectedContact = undefined; placement = undefined; openInspector('mounts'); element('mount-title').scrollIntoView({ block: 'nearest' }); }, abort.signal);
 	const moveSelected = button('position-frigate');
 	moveSelected.addEventListener('click', function () {
 		if (!available() || state.status !== 'fitting') return;
 		const platform = state.convoy?.platforms.find(function (ship) { return ship.id === state.mounts[selected]?.platform; });
-		if (platform) shipyard.focusMove(platform.slot);
+		if (platform) {
+			if (state.voyage) desk.show('Formation');
+			shipyard.focusMove(platform.slot);
+		}
 	}, options);
-	const contextActions = createContextActions(container, { state: function () { return state; }, active: available, order, mount: function (index) { selectMount(index, true); }, slot: shipyard.select, inspect: openInspector, follow: focusShip, focus: focusCanvas }, abort.signal);
+	const contextActions = createContextActions(container, { state: function () { return state; }, active: available, order, mount: function (index) { selectMount(index, true); }, slot: function (slot) { shipyard.select(slot); if (state.voyage && state.status === 'fitting') desk.show('Formation'); }, inspect: openInspector, follow: focusShip, focus: focusCanvas }, abort.signal);
 	const cruiseAvailable = function () {
 		return available() && !document.hidden && !radarOpen && !placement && !contextActions.isOpen() && canCruise(state);
 	};
@@ -241,6 +308,7 @@ const shutdown = await mountGame('game', async function (container) {
 	button('repair-sensors').addEventListener('click', function () { order(function () { return repairSensors(state); }); }, options);
 	ui.depart.addEventListener('click', function () {
 		if (!available() || state.status !== 'fitting') return;
+		saveFit();
 		if (launchPassage(state)) { contextActions.close(); closeInspector(); accumulator = 0; focusCanvas(); }
 	}, options);
 	const operationSelect = element('operation-select');
@@ -259,13 +327,62 @@ const shutdown = await mountGame('game', async function (container) {
 		if (!briefing || !id) return; selectedOperation = id; describeOperation();
 	}, options);
 	describeOperation();
-	button('prepare').addEventListener('click', restart, options);
+	const setMode = function (campaign: boolean) {
+		voyageMode = campaign;
+		element('story').hidden = !campaign; element('short-ops').hidden = campaign;
+		button('story-tab').setAttribute('aria-pressed', String(campaign));
+		button('operations-tab').setAttribute('aria-pressed', String(!campaign));
+		const veteran = difficulty.value === 'veteran';
+		label(element('difficulty-info'), veteran ? 'Stronger defenders, extra reserves and fewer refit supplies.' : 'Three sectors · Save at every stop. Resume between battles.');
+		label(element('voyage-record'), voyageRecord());
+		element('replace-warning').hidden = true;
+		const resume = button('continue-voyage');
+		resume.hidden = !resumeState;
+		if (resumeState?.voyage) label(resume, 'Continue · Passage ' + (resumeState.wave + 1) + ' / 12  →');
+		button('prepare').classList.toggle('primary', !resumeState || !campaign);
+	};
+	setMode(true);
+	button('story-tab').addEventListener('click', function () { setMode(true); }, options);
+	button('operations-tab').addEventListener('click', function () { setMode(false); }, options);
+	difficulty.addEventListener('change', function () { setMode(true); }, options);
+	button('prepare').addEventListener('click', function () {
+		if (!briefing) return;
+		const warning = element('replace-warning');
+		if (voyageMode && resumeState && warning.hidden) { warning.hidden = false; warning.scrollIntoView({ block: 'nearest' }); return; }
+		restart();
+	}, options);
+	button('continue-voyage').addEventListener('click', function () { if (briefing && resumeState) start(resumeState); }, options);
+	button('show-chart').addEventListener('click', openChart, options);
+	button('chart-menu').addEventListener('click', function () { setPause(true); }, options);
+	const nextLock = function () {
+		return state.enemies.find(function (e) { return e.kind === 'lock' && e.hp > 0 && e.x > state.ark.x; });
+	};
+	button('focus-lock').addEventListener('click', function () {
+		const lock = nextLock();
+		if (lock) order(function () { return setPriority(state, state.priority === lock.id ? undefined : lock.id); });
+	}, options);
+	button('overdrive').addEventListener('click', function () { order(function () { return overdrive(state); }); }, options);
+	button('pace').addEventListener('click', function () { if (available()) speed = speed === 1 ? 2 : 1; }, options);
+	window.addEventListener('pagehide', saveFit, options);
+	window.addEventListener('storage', function (event) {
+		if (event.key !== CHECKPOINT_KEY && event.key !== null) return;
+		if (briefing) { resumeState = slot.read(); setMode(voyageMode); return; }
+		if (!state.voyage) return;
+		saveStatus = 'conflict';
+		label(element('chart-saved'), 'Checkpoint changed in another tab · saving suspended');
+		label(element('pause-intro'), 'Another tab changed the checkpoint. This tab will continue without saving.');
+	}, options);
+	container.addEventListener('change', saveFit, options);
 	const showOperations = function () {
 		stopCruise();
 		contextActions.close(); setRadar(false); closeInspector(); audio.reset();
 		ui.result.hidden = true; ui.pausePanel.hidden = true; paused = false; state.paused = true;
 		briefing = true; ui.brief.hidden = false; ui.brief.inert = false; restartIntent = undefined;
-		describeOperation(); ui.brief.scrollTop = 0; demoUI.focusOperation(selectedOperation);
+		chartOpen = false; ui.chart.hidden = true; state = newState(); selected = 0; presentation.resetCamera();
+		resumeState = slot.read(); setMode(voyageMode);
+		describeOperation(); ui.brief.scrollTop = 0;
+		if (voyageMode) button(resumeState ? 'continue-voyage' : 'prepare').focus({ preventScroll: true });
+		else demoUI.focusOperation(selectedOperation);
 	};
 	button('choose-operation').addEventListener('click', showOperations, options);
 	button('prepare').disabled = false;
@@ -288,11 +405,13 @@ const shutdown = await mountGame('game', async function (container) {
 	ui.pause.addEventListener('click', function () { setPause(!paused); }, options);
 	button('help').addEventListener('click', function () { const help = element('systems-help'); if (help instanceof HTMLDetailsElement) { help.open = !help.open; help.scrollIntoView({ block: 'nearest' }); } }, options);
 	button('resume').addEventListener('click', function () { setPause(false); }, options);
-	button('restart').addEventListener('click', restart, options);
+	button('restart').addEventListener('click', function () { restart(); }, options);
+	button('new-chart').addEventListener('click', function () { restart(true); }, options);
 	const confirmDeparture = function (intent: 'restart' | 'menu') {
+		if (intent === 'menu' && state.voyage && saveStatus === 'saved') { showOperations(); return; }
 		if (restartIntent === intent) { if (intent === 'restart') restart(); else showOperations(); return; }
 		restartIntent = intent; element('restart-warning').hidden = false;
-		label(element('restart-warning'), `Current operation progress will be lost. Select ${intent === 'restart' ? 'Restart operation' : 'Operation selection'} again to confirm, or return to command to keep playing.`);
+		label(element('restart-warning'), state.voyage ? 'This discards the current voyage. Select again to confirm.' : `Current operation progress will be lost. Select ${intent === 'restart' ? 'Restart operation' : 'Operation selection'} again to confirm, or return to command to keep playing.`);
 	};
 	button('restart-pause').addEventListener('click', function () { confirmDeparture('restart'); }, options);
 	button('return-menu').addEventListener('click', function () { confirmDeparture('menu'); }, options);
@@ -347,7 +466,7 @@ const shutdown = await mountGame('game', async function (container) {
 	window.addEventListener('keydown', function (event) {
 		if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
 		if (event.code === 'Tab') {
-			const modal = briefing ? ui.brief : paused ? ui.pausePanel : !ui.result.hidden ? ui.result : radarOpen ? radarHost : undefined;
+			const modal = modalRoot();
 			if (modal) {
 				const controls = [...modal.querySelectorAll<HTMLElement>('button:enabled, a[href], summary, select:enabled, input:enabled')].filter(function (control) { return control.getClientRects().length > 0; });
 				const first = controls.at(0); const last = controls.at(-1);
@@ -360,6 +479,10 @@ const shutdown = await mountGame('game', async function (container) {
 		if ((event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) && event.code !== 'Escape') return;
 		// Preserve native keyboard activation when navigating DOM controls.
 		if (event.code === 'Space' && (event.target instanceof HTMLButtonElement || event.target instanceof HTMLElement && event.target.tagName === 'SUMMARY')) return;
+		if (chartOpen && !paused) {
+			if (event.code === 'Escape') { event.preventDefault(); setPause(true); }
+			return;
+		}
 		if (event.code === 'Escape' && radarOpen && !paused) { event.preventDefault(); setRadar(false); return; }
 		if (event.code === 'KeyT' && available()) { event.preventDefault(); setRadar(!radarOpen); return; }
 		if (event.code === 'Escape' && placement) { event.preventDefault(); cancelPlacement(); return; }
@@ -369,6 +492,9 @@ const shutdown = await mountGame('game', async function (container) {
 		if (event.code === 'Escape' || event.code === 'Space') { event.preventDefault(); setPause(!paused); return; }
 		if (!available()) return;
 		if (radarOpen && event.code !== 'KeyS' && event.code !== 'KeyQ' && event.code !== 'KeyE') return;
+		if (event.code === 'KeyM' && state.voyage && state.status === 'fitting') { event.preventDefault(); openChart(); return; }
+		if (event.code === 'KeyP' && nextLock()) { event.preventDefault(); button('focus-lock').click(); return; }
+		if (event.code === 'KeyX' && state.voyage && state.status === 'running') { event.preventDefault(); order(function () { return overdrive(state); }); return; }
 		if (event.code === 'KeyV' && cruiseAvailable()) { event.preventDefault(); toggleCruise(); return; }
 		if (event.code === 'KeyF') { event.preventDefault(); if (inspector === 'mounts') closeInspector(); else openInspector('mounts'); return; }
 		if (event.code === 'KeyL') { event.preventDefault(); if (state.status === 'fitting') ui.depart.click(); return; }
@@ -398,7 +524,37 @@ const shutdown = await mountGame('game', async function (container) {
 		label(ui.cruise, cruising ? 'Stop cruise' : 'Cruise to exit');
 		ui.cruise.title = cruising ? 'Return to normal travel (V)' : 'Speed up the rest of this passage (V)';
 		ui.combatHint.hidden = !available() || state.status !== 'running' || canCruise(state);
-		label(ui.combatHint, ui.combatHint.hidden ? '' : defenseHint(state) ?? 'Guns fire automatically. Select a hostile to focus fire.');
+		const voyage = state.voyage;
+		const belt = beltStatus(state);
+		const lock = nextLock();
+		const focusLock = button('focus-lock');
+		focusLock.hidden = !lock || state.status !== 'running';
+		const crossing = lock ? (lock.x - state.ark.x) / (state.ark.speed || 1920 / PASSAGE_SECONDS) : Infinity;
+		if (lock) {
+			const focused = state.priority === lock.id;
+			focusLock.setAttribute('aria-pressed', String(focused));
+			label(focusLock, (focused ? 'Focusing' : 'Focus') + ' lock · ' + Math.ceil(100 * lock.hp / lock.maxHp) + '% · ' + crossing.toFixed(1) + 's');
+		}
+		const lockHint = crossing < 4.9 && state.pulseCooldown <= 0 ? 'Gate lock · Aegis now' : '';
+		focusLock.disabled = !!lock && contactIntel(state, lock) === 'unseen';
+		const lockAdvice = focusLock.disabled ? 'Repair sensors to focus this lock.' : lock ? 'Break the lock before crossing or pulse Aegis.' : '';
+		const reserve = state.arrivals[0];
+		const warning = voyage && reserve && reserve.at - state.time <= 7 ? 'Reserves in ' + Math.ceil(reserve.at - state.time) + 's · ' + (reserve.y < 0 ? 'port' : 'starboard') : '';
+		label(ui.combatHint, ui.combatHint.hidden ? '' : lockHint || belt || warning || lockAdvice || defenseHint(state) || 'Guns fire automatically. Select a hostile to focus fire.');
+		ui.combatHint.classList.toggle('alert', !!(belt || lockHint || warning));
+		button('show-chart').hidden = !voyage || state.status !== 'fitting';
+		element('drive-strip').hidden = !voyage || state.status !== 'running';
+		if (voyage) {
+			const remaining = voyage.overdriveUntil - state.time;
+			const active = remaining > 0;
+			const drive = button('overdrive');
+			drive.disabled = !available() || !!voyage.overdriveUntil || state.systems.shield.charge < 100;
+			label(drive, active ? 'Overdrive · ' + Math.ceil(remaining) + 's' : voyage.overdriveUntil ? 'Overdrive spent' : 'Overdrive · 100 shield');
+			drive.classList.toggle('engaged', active);
+			drive.title = 'X · Fire 80% faster for 8 seconds, once per passage';
+			label(button('pace'), speed + '×');
+		}
+		desk.update();
 		demoUI.update();
 		const cluster = container.querySelector<HTMLElement>('.command-cluster');
 		const sensorFeed = container.querySelector<HTMLElement>('.sector');
@@ -412,7 +568,7 @@ const shutdown = await mountGame('game', async function (container) {
 		}
 		contextActions.update();
 		drawerCoverage.update(); fleetPanel(); escortPanel(); engineeringPanel(); interdictionPanel(); canvas.classList.toggle('placing-field', !!placement);
-		const modal = briefing ? ui.brief : paused ? ui.pausePanel : !ui.result.hidden ? ui.result : radarOpen ? radarHost : undefined;
+		const modal = modalRoot();
 		for (const child of container.children) if (child instanceof HTMLElement) child.inert = !!modal && child !== modal;
 		const active = available();
 		const allocation = state.systems.allocation; const preset = presetFor(allocation);
@@ -450,7 +606,8 @@ const shutdown = await mountGame('game', async function (container) {
 		const held = briefing || paused || !state.focused || state.status !== 'running';
 		const recharge = effectiveOutputs(systems).shieldRecharge;
 		label(element('shield-status'), `${energyShield.charge === 0 ? 'DEPLETED · ' : ''}${held ? 'Recharge held' : energyShield.charge >= energyShield.capacity ? 'Fully charged' : energyShield.rechargeDelay > 0 ? `Recharge in ${Math.ceil(energyShield.rechargeDelay)}s` : recharge > 0 ? `Recharging · +${recharge} / s` : 'Recharge stopped · generator offline or no power'}`);
-		label(element('purchase-reason'), !active ? 'Commands held' : craftCount(state) >= 9 ? 'Bay full: nine craft slots' : state.salvage < 85 ? 'Insufficient salvage' : 'Buy wing 85 · docked in bay / Guardian 105'); const mount = state.mounts[selected]; if (!mount) return;
+		label(element('purchase-reason'), !active ? 'Commands held' : craftCount(state) >= 9 ? 'Bay full: nine craft slots' : escortFundsReason(state, ESCORTS.interceptor.cost) || 'Buy wing 85 · docked in bay / Guardian 105');
+		const mount = state.mounts[selected]; if (!mount) return;
 		moveSelected.hidden = state.status !== 'fitting' || mount.platform === undefined;
 		if (mount.platform !== undefined) label(moveSelected, `Move / swap P${mount.platform + 1}`);
 		label(ui.hull, `${Math.ceil(state.hull)} / ${MAX_HULL}`); meter.value = state.hull;
@@ -459,7 +616,7 @@ const shutdown = await mountGame('game', async function (container) {
 		label(ui.distance, `${Math.floor(journey.progress * 100)}%`);
 		label(ui.routeLabel, journey.remaining > 0 ? `${operationFor(state).destination.toUpperCase()} · ${(journey.remaining / 1000).toFixed(2)} KM` : `${operationFor(state).destination.toUpperCase()} · ARRIVED`);
 		label(element('travel-eta'), journey.eta === Infinity ? 'TRAVEL STALLED' : `Travel ETA ${clockTime(Math.ceil(journey.eta))} · route only`);
-		label(button('prepare'), `PREPARE ${OPERATIONS[selectedOperation].name.toUpperCase()} →`);
+		label(button('prepare'), voyageMode ? !element('replace-warning').hidden ? 'Confirm new voyage  →' : resumeState ? 'New voyage' : 'Begin voyage  →' : `Prepare ${OPERATIONS[selectedOperation].name} →`);
 		label(ui.wave, `PASSAGE ${Math.min(passagesFor(state).length, state.wave + (state.status === 'fitting' ? 1 : 0))} / ${passagesFor(state).length} · ${state.status === 'fitting' ? 'BUILD' : 'UNDERWAY'}`);
 		const travelStatus = state.status === 'running'
 			? `${Math.max(0, Math.ceil(PASSAGE_SECONDS - (state.convoy?.elapsed ?? 0)))}s to exit · ${canCruise(state) ? 'Passage clear' : contactWarning(state)}` : '';
@@ -490,7 +647,7 @@ const shutdown = await mountGame('game', async function (container) {
 		const position = ['AFT', 'MID AFT', 'MID BOW', 'BOW'][selected % 4] ?? '';
 		label(ui.mountTitle, mount.platform === undefined ? `ARK MOUNT ${selected + 1} / ${selected < 4 ? 'PORT' : 'STARBOARD'} ${position}` : `PLATFORM ${mount.platform + 1} / MOUNT ${selected + 1}`);
 		label(ui.mountInfo, mount.weapon ? `${WEAPONS[mount.weapon].name} · Level ${mount.level} / 3 · ${Math.round(WEAPONS[mount.weapon].range * (1 + (mount.level - 1) * 0.12))}m range · ${Math.round(WEAPONS[mount.weapon].rotationSpeed * 180 / Math.PI)}°/s turn` : 'Empty hardpoint');
-		label(ui.mountInfo, `${ui.mountInfo.textContent} · ${Math.ceil(mount.integrity)}% ${mount.integrity <= 0 ? 'OFFLINE' : mount.integrity < 50 ? 'IMPAIRED' : 'FUNCTIONAL'} · ${conditionMultiplier(mount.integrity) * 100}% condition cadence${mount.weapon ? ` · ${(effectiveOutputs(systems).weaponRate * conditionMultiplier(mount.integrity) * (1 + (mount.level - 1) * 0.12) / WEAPONS[mount.weapon].reload).toFixed(2)} shots/s` : ''}`);
+		label(ui.mountInfo, `${ui.mountInfo.textContent} · ${Math.ceil(mount.integrity)}% ${mount.integrity <= 0 ? 'OFFLINE' : mount.integrity < 50 ? 'IMPAIRED' : 'FUNCTIONAL'} · ${conditionMultiplier(mount.integrity) * 100}% condition cadence${mount.weapon ? ` · ${(effectiveOutputs(systems).weaponRate * conditionMultiplier(mount.integrity) * voyageFireRate(state, mount) * (1 + (mount.level - 1) * 0.12) / WEAPONS[mount.weapon].reload).toFixed(2)} shots/s` : ''}`);
 		label(ui.mountInfo, ui.mountInfo.textContent + (state.coverageDegrees < 360 ? ` · ${state.coverageDegrees}° outward coverage` : ' · full firing arc'));
 		label(element('mount-specs'), `${ui.mountInfo.textContent} ${priorityCoverage(state, selected)}`.trim());
 		label(ui.mountInfo, mount.weapon ? `${WEAPONS[mount.weapon].name} · Level ${mount.level} · ${Math.round(WEAPONS[mount.weapon].range * (1 + (mount.level - 1) * 0.12))}m range${mount.integrity < 100 ? ` · ${Math.ceil(mount.integrity)}% integrity` : ''}` : 'Empty hardpoint · Choose a weapon below');
@@ -502,7 +659,7 @@ const shutdown = await mountGame('game', async function (container) {
 		for (const control of buildButtons) { const kind = control.dataset['build']; if (kind === 'flak' || kind === 'rail' || kind === 'missile' || kind === 'beam') { control.disabled = !active || state.status !== 'fitting' || state.salvage < WEAPONS[kind].cost; control.title = WEAPONS[kind].description; const detail = control.querySelector('small'); if (detail) label(detail, !active ? 'Commands held' : state.salvage < WEAPONS[kind].cost ? `Needs ${WEAPONS[kind].cost} salvage` : WEAPONS[kind].description); } }
 		for (const control of deployButtons) {
 			const kind = control.dataset['deploy']; if (kind !== 'interceptor' && kind !== 'guardian') continue;
-			const reason = !active ? 'Commands held' : craftCount(state) + ESCORTS[kind].count > 9 ? `Needs ${ESCORTS[kind].count} free slots` : state.salvage < ESCORTS[kind].cost ? 'Insufficient salvage' : '';
+			const reason = !active ? 'Commands held' : craftCount(state) + ESCORTS[kind].count > 9 ? `Needs ${ESCORTS[kind].count} free slots` : escortFundsReason(state, ESCORTS[kind].cost);
 			control.disabled = !!reason;
 			const detail = control.querySelector('small'); if (detail) label(detail, reason || (kind === 'interceptor' ? '3 fighters · start docked' : '1 gunship · draws enemy fire'));
 		}
@@ -511,8 +668,10 @@ const shutdown = await mountGame('game', async function (container) {
 		if (canvas.getAttribute('aria-label') !== canvasHelp) canvas.setAttribute('aria-label', canvasHelp);
 		label(ui.depart, 'Launch passage →');
 		ui.depart.setAttribute('aria-label', 'Launch scouted passage');
-		label(button('restart-pause'), 'Restart operation');
-		label(button('restart'), 'BUILD ANOTHER CONVOY →');
+		label(button('restart-pause'), voyage ? 'Restart voyage' : 'Restart operation');
+		label(button('return-menu'), voyage && saveStatus === 'saved' ? 'Save & exit' : 'Main menu');
+		label(button('restart'), voyage ? 'Retry this chart →' : 'Build another convoy →');
+		label(button('choose-operation'), 'Main menu');
 		ui.depart.hidden = state.status !== 'fitting'; ui.depart.disabled = !active || !state.mounts.some(function (m) { return !!m.weapon; });
 		ui.depart.title = ui.depart.disabled ? 'Fit a turret before launch.' : 'Launch this scouted passage';
 		ui.pulse.disabled = !active || state.status !== 'running' || state.pulseCooldown > 0;
@@ -534,13 +693,18 @@ const shutdown = await mountGame('game', async function (container) {
 		const outcome = operationOutcome(state);
 		if (!outcome) return;
 		contextActions.close(); setRadar(false);
-		ui.result.hidden = false; placement = undefined; pointers.clear(); multiTouch = false; presentation.cancelInteraction();
+		ui.result.hidden = false; ui.result.inert = false; placement = undefined; pointers.clear(); multiTouch = false; presentation.cancelInteraction();
 		ui.result.dataset['outcome'] = outcome;
 		label(element('result-title'), outcome === 'intact' ? 'ARRIVAL INTACT' : outcome === 'arrivalWithLosses' ? 'ARRIVAL WITH LOSSES' : 'ARK DESTROYED');
 		renderPassageReports(element('convoy-results'), state.convoy?.reports ?? []);
-		recordOperation(selectedOperation, outcome, state.hull);
+		if (state.voyage) { slot.clear(); archiveVoyage(state); }
+		else recordOperation(selectedOperation, outcome, state.hull);
+		renderLogbook(state);
+		button('new-chart').hidden = !state.voyage;
+		const history = element('report-history');
+		if (history instanceof HTMLDetailsElement) history.open = !state.voyage;
 		const summary = systemsSummary(state);
-		label(element('result-copy'), `${OPERATIONS[selectedOperation].name} · ${systemsResultMessage(state)}`);
+		label(element('result-copy'), `${operationFor(state).name} · ${systemsResultMessage(state)}`);
 		label(element('result-stats'), [
 			`${summary.elapsed.toFixed(1)}s elapsed · ${Math.round(summary.distance)} / ${summary.routeLength}m · travel ETA ${summary.eta === null ? 'stalled' : clockTime(Math.ceil(summary.eta))}`,
 			`Hull ${Math.ceil(summary.hull)} / ${MAX_HULL} · shield ${Math.ceil(summary.shield)} / ${state.systems.shield.capacity}`,
@@ -554,8 +718,14 @@ const shutdown = await mountGame('game', async function (container) {
 		button('restart').focus({ preventScroll: true });
 	};
 	const controller = createControllerUI(container, {
+		battleOrder: function (command) {
+			if (!available() || state.status !== 'running') return;
+			if (command === 'aegis') ui.pulse.click();
+			else if (command === 'lock' && nextLock()) button('focus-lock').click();
+			else if (command === 'overdrive' && state.voyage) button('overdrive').click();
+		},
 		toggleDrawer: function () { if (!available() || radarOpen) return; if (inspector) closeInspector(); else { openInspector(lastInspector); button('close-inspector').focus(); } },
-		back: function () { if (paused) setPause(false); else if (radarOpen) setRadar(false); else if (placement) cancelPlacement(); else if (contextActions.isOpen()) { contextActions.close(); focusCanvas(); } else if (inspector) closeInspector(); else stopCruise(); },
+		back: function () { if (paused) setPause(false); else if (chartOpen) setPause(true); else if (radarOpen) setRadar(false); else if (placement) cancelPlacement(); else if (contextActions.isOpen()) { contextActions.close(); focusCanvas(); } else if (inspector) closeInspector(); else stopCruise(); },
 		nextTab: function (direction) {
 			if (!available() || radarOpen) return;
 			const tabs = [...container.querySelectorAll<HTMLButtonElement>('.edge-tabs button')].filter(function (node) { return !node.hidden; });
@@ -568,7 +738,7 @@ const shutdown = await mountGame('game', async function (container) {
 		cameraEnabled: function () { return available() && !radarOpen && !inspector && !contextActions.isOpen(); },
 		camera: function (horizontal, vertical, zoom, delta) { presentation.orbitCamera(horizontal, vertical, zoom, delta); },
 	}, abort.signal);
-	const passageEnded = function () { if (state.status === 'won' || state.status === 'lost') showResult(); else if (state.status === 'fitting') { setRadar(false); cancelPlacement(); inspectedContact = undefined; openInspector('mounts'); const content = container.querySelector('.inspector-content'); if (content instanceof HTMLElement) content.scrollTop = 0; } };
+	const passageEnded = function () { if (state.status === 'won' || state.status === 'lost') showResult(); else if (state.status === 'fitting') { if (state.voyage) { openChart(); return; } setRadar(false); cancelPlacement(); inspectedContact = undefined; openInspector('mounts'); const content = container.querySelector('.inspector-content'); if (content instanceof HTMLElement) content.scrollTop = 0; } };
 	const tick = function (now: number) {
 		if (disposed) return;
 		controller.poll();
@@ -591,10 +761,10 @@ const shutdown = await mountGame('game', async function (container) {
 				const fieldWidth = element('inspector').getBoundingClientRect().left - canvas.getBoundingClientRect().left;
 				offsetX = (canvas.clientWidth - fieldWidth) / 2;
 			}
-			presentation.render(state, selected, reducedMotion.matches || preferences.reducedMotion, !radarOpen && !briefing && !paused && (state.status === 'fitting' || state.status === 'running'), placement, inspector && stacked ? canvas.clientHeight * 0.18 : 0, offsetX, shipyard.selected(), briefing);
+			presentation.render(state, selected, reducedMotion.matches || preferences.reducedMotion, !radarOpen && !briefing && !paused && !chartOpen && (state.status === 'fitting' || state.status === 'running'), placement, inspector && stacked ? canvas.clientHeight * 0.18 : 0, offsetX, shipyard.selected(), briefing);
 		}
 		syncAudio(); hud(); radar.update();
-		if (ended && state.status === 'fitting') (ui.depart.disabled ? button('close-inspector') : ui.depart).focus({ preventScroll: true });
+		if (ended && !chartOpen && state.status === 'fitting') (ui.depart.disabled ? button('close-inspector') : ui.depart).focus({ preventScroll: true });
 		frame = requestAnimationFrame(tick);
 	};
 	frame = requestAnimationFrame(tick);

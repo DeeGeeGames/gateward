@@ -1,4 +1,4 @@
-import { craftCount, recallAll, replaceFighters, scrambleAll, type State } from './simulation';
+import { craftCount, escortFundsReason, recallAll, replaceFighters, scrambleAll, type State } from './simulation';
 
 // Stable controls retain keyboard focus while labels and availability update.
 export const createEscortPanel = function (root: HTMLElement, getState: () => State, active: () => boolean, signal: AbortSignal) {
@@ -29,10 +29,10 @@ export const createEscortPanel = function (root: HTMLElement, getState: () => St
 				rows.set(key, { node, update: function () {
 					const current = getState();
 					const reason = !active() ? 'Commands held' : '';
-					status.textContent = wing ? `Wing ${unit.id} · ${unit.phase === 'ready' ? 'docked' : unit.phase} ${Math.ceil(unit.timer)}s · ${unit.craft.length}/3${(unit.phase === 'ready' || unit.phase === 'rearming') && unit.craft.length < 3 ? ' · replacements available' : ''}${reason ? ' · ' + reason : ''}` : `Guardian ${unit.id} · ${unit.sector ?? 'holding'} · automatic coverage`;
+					status.textContent = wing ? `Wing ${unit.id} · ${unit.phase === 'ready' ? 'docked' : unit.phase} ${Math.ceil(unit.timer)}s · ${unit.craft.length}/3${(unit.phase === 'ready' || unit.phase === 'rearming') && unit.craft.length < 3 ? ' · losses' : ''}${reason ? ' · ' + reason : ''}` : `Guardian ${unit.id} · ${unit.sector ?? 'holding'} · automatic coverage`;
 					if (wing) {
 						const missing = 3 - unit.craft.length; const cost = missing * 30;
-						const why = !active() ? 'Commands held' : unit.phase !== 'ready' && unit.phase !== 'rearming' ? 'Wait for rearm' : !missing ? 'Full strength' : current.salvage < cost ? 'Insufficient salvage' : craftCount(current) + missing > 9 ? 'No capacity' : '';
+						const why = !active() ? 'Commands held' : unit.phase !== 'ready' && unit.phase !== 'rearming' ? 'Wait for rearm' : !missing ? 'Full strength' : craftCount(current) + missing > 9 ? 'No capacity' : escortFundsReason(current, cost);
 						replacement.textContent = `Replace · ${cost}${why ? ' · ' + why : ''}`; replacement.disabled = !!why;
 					}
 				} });

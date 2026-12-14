@@ -77,22 +77,6 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,su
 #brief { background:linear-gradient(90deg,#071119f5 0%,#071119dc 36%,#07111945 66%,#07111999 100%); backdrop-filter:none; padding:0; }
 #game[data-screen="briefing"] > :not(#brief):not(.layout):not(#error) { visibility:hidden; }
 #game[data-screen="briefing"] .tactical-labels,#game[data-screen="briefing"] .sector,#game[data-screen="briefing"] .field-bottom,#game[data-screen="briefing"] .message { visibility:hidden; }
-.brief-shell { width:min(1320px,100%); margin:auto; min-height:min(760px,100dvh); padding:40px 54px 26px; display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:32px 54px; }
-.brief-brand { grid-column:1/-1; display:flex; align-items:center; gap:14px; font-size:23px; font-weight:bold; letter-spacing:.26em; color:#eeeadd; }
-.brand-mark { font-size:42px; color:var(--gold); font-weight:normal; line-height:1; }
-.brief-brand small { display:block; font:9px monospace; letter-spacing:.36em; margin-top:6px; color:#a4babf; }
-.demo-stamp { margin-left:auto; font:10px monospace; letter-spacing:.12em; color:var(--muted); }
-.brief-story { align-self:center; padding:26px 0; }
-.brief-story .eyebrow { color:var(--gold); font:10px monospace; letter-spacing:.15em; }
-.brief-story h1 { font-size:clamp(32px,4.3vw,62px); line-height:1.05; letter-spacing:-.055em; font-weight:700; color:#f0eee3; margin:26px 0; }
-.brief-story h1 em { color:var(--mint); }
-.brief-story>p { max-width:440px; color:#bccbcf; font-size:14px; line-height:1.9; }
-.brief-loop { display:flex; flex-wrap:wrap; gap:18px; margin:30px 0 20px; color:#c4d1d2; font-size:11px; }
-.brief-loop b { display:block; font:10px monospace; color:var(--gold); margin-bottom:7px; }
-.brief-story .command-guide { max-width:430px; font-size:12px; line-height:1.7; }
-.brief-story .command-guide summary { font-size:12px; color:#a5bdbf; }
-.brief-mission { align-self:center; padding:24px; background:linear-gradient(150deg,#142832f5,#0a1720f5); border:1px solid #47616a; border-top:2px solid var(--gold); box-shadow:0 14px 70px #0005; }
-.brief-mission>.eyebrow { display:block; margin-bottom:16px; color:#dbd8c9; letter-spacing:.15em; font-size:10px; }
 .operation-cards { display:grid; gap:7px; }
 .operation-card { text-align:left; padding:12px; border-color:#344b56; background:#0a1922; display:grid; grid-template-columns:1fr auto; gap:5px; }
 .operation-card b { font-size:15px; font-weight:normal; }
@@ -103,13 +87,6 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,su
 .operation-picker { padding:0; margin:10px 0 20px; background:none; border:0; }
 .operation-picker p { font-size:11px; line-height:1.6; }
 #operation-record { color:#88b8a8; font-size:10px; }
-.loadout-label { display:block; font-size:12px; color:#e4e4d6; }
-.loadout-label span { display:block; margin-top:4px; font-size:10px; color:var(--muted); }
-#loadout-select { display:block; width:100%; margin-top:8px; font-size:12px; background:#10242d; }
-#loadout-description { font-size:11px; line-height:1.6; min-height:36px; }
-#prepare { width:100%; margin-top:18px; min-height:50px; font-size:12px; }
-.brief-controls { display:block; margin-top:14px; text-align:center; font:9px monospace; color:#96acb7; }
-.brief-footer { grid-column:1/-1; border-top:1px solid #4b64663d; padding-top:18px; display:flex; justify-content:space-between; gap:12px; font:9px monospace; letter-spacing:.1em; color:#8b9fa9; }
 .settings-group { margin:24px 0; }
 .settings-group h3 { font-size:12px; text-transform:uppercase; letter-spacing:.1em; color:var(--gold); }
 .settings-group label { display:flex; justify-content:space-between; font-size:12px; margin:12px 0 4px; }
@@ -129,26 +106,10 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,su
 #result .panel { max-width:640px; }
 #result-title { font-size:38px; }
 .passage-report article { border-radius:2px; }
-@media(min-width:1400px) { .brief-shell { grid-template-columns:minmax(0,1fr) 390px; } .brief-story h1 { font-size:72px; } }
 @media(max-width:1000px) {
-	.brief-shell { padding:28px; grid-template-columns:minmax(0,1fr) 310px; gap:24px; }
-	.brief-story h1 { font-size:39px; }
-	.brief-mission { padding:18px; }
 	.sector { top:calc(var(--top) + 180px); }
 }
 @media(max-width:700px) {
-	.brief-shell { grid-template-columns:1fr; padding:24px 20px; gap:16px; }
-	.brief-brand { font-size:19px; gap:10px; }
-	.brand-mark { font-size:34px; }
-	.demo-stamp { font-size:8px; max-width:72px; line-height:1.6; }
-	.brief-story { padding:12px 0 0; }
-	.brief-story h1 { font-size:clamp(32px,7.7vw,48px); margin:14px 0; }
-	.brief-story>p { font-size:12px; margin:12px 0; }
-	.brief-loop { gap:22px; margin:18px 0 0; }
-	.brief-story .command-guide { margin-top:4px; }
-	.brief-mission { padding:18px; }
-	.brief-footer { font-size:8px; line-height:1.6; }
-	.brief-footer span:last-child { display:none; }
 	.operation-cards { grid-template-columns:1fr; }
 	.operation-card { min-height:58px; padding:9px 12px; }
 }
@@ -169,14 +130,7 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,su
 	.selection span { font-size:10px; }
 	.panel { padding:22px 18px; }
 }
-@media(max-height:600px) and (min-width:701px) {
-	.brief-shell { padding:20px 30px; gap:16px 30px; grid-template-columns:1fr 300px; }
-	.brief-story { padding:0; }
-	.brief-story h1 { font-size:36px; margin:16px 0; }
-	.brief-story>p { font-size:12px; }
-	.brief-mission { padding:16px; }
-	.brief-footer { padding-top:10px; }
-}
+
 @media(max-height:600px) and (min-width:601px) {
 	.sector { top:var(--top); left:calc(var(--left) + 280px); }
 	.survival-hud { width:260px; padding:8px 10px; }
@@ -210,12 +164,6 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,su
 	.fit-explainer { font-size:10px; margin:5px 0; }
 	.selection { font-size:10px; margin:8px 0; padding:6px 8px; }
 	.selection span { font-size:10px; margin-top:3px; }
-	.brief-story h1 { font-size:30px; }
-	.brief-story>p { margin:8px 0; line-height:1.5; }
-	.brief-loop { display:none; }
-	.brief-story .command-guide { margin:0; }
-	.brief-shell { gap:8px; padding:20px; }
-	.brief-mission { padding:14px; }
 	.operation-picker { margin-bottom:12px; }
 }
 @media(max-height:500px) and (min-width:601px) {

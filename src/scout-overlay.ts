@@ -4,6 +4,7 @@ import type { EnemyKind, State } from './simulation';
 import { worldPoint } from './space';
 
 export const SCOUT_MARKERS = {
+	lock: { symbol: '⊗', one: 'gate lock', many: 'gate locks', color: '#ff8169' },
 	raider: { symbol: '▲', one: 'fighter', many: 'fighters', color: '#efca92' },
 	armored: { symbol: '◆', one: 'armored ship', many: 'armored ships', color: '#efca92' },
 	bomber: { symbol: '■', one: 'bomber', many: 'bombers', color: '#ffa488' },
@@ -20,6 +21,7 @@ export const drawScoutPositions = function (ctx: CanvasRenderingContext2D, passa
 	ctx.lineJoin = 'round';
 	ctx.strokeStyle = '#09121c';
 	for (const threat of passage.threats) {
+		if (threat.delay) continue;
 		// Use the deployment offsets in the arc's plane so orbit and zoom keep both registered.
 		const at = toScreen(worldPoint(state, threat), view, TURRET_HEIGHT);
 		const marker = SCOUT_MARKERS[threat.kind];

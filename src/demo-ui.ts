@@ -74,7 +74,7 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 		const emptyShips = state.convoy?.platforms.filter(function (platform) { return !state.mounts.some(function (mount) { return mount.platform === platform.id && mount.weapon; }); }).length ?? 0;
 		const readiness = `${fitted} GUNS FITTED / ${state.convoy?.platforms.length ?? 0} SHIPS${emptyShips ? ` / ${emptyShips} UNARMED` : ''}`;
 		if (readiness !== readinessKey) { node('build-readiness').textContent = readiness; readinessKey = readiness; }
-		const key = `${state.convoy?.operation}/${index}`;
+		const key = `${state.voyage?.seed ?? state.convoy?.operation}/${index}/${passage?.name}`;
 		if (key !== routeKey) {
 			routeKey = key;
 			const stages = passages.map(function (stage, stageIndex) {
@@ -89,7 +89,7 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 		if (showScout && passage && key !== scoutKey) {
 			scoutKey = key;
 			const groups = new Map<EnemyKind, number>();
-			for (const threat of passage.threats) groups.set(threat.kind, (groups.get(threat.kind) ?? 0) + 1);
+			for (const threat of passage.threats) if (!threat.delay) groups.set(threat.kind, (groups.get(threat.kind) ?? 0) + 1);
 			scoutSummary.textContent = passage.scoutCue ?? 'Compare scouted positions with gun arcs.';
 			const keys = Array.from(groups, function ([kind, count]) {
 				const item = document.createElement('span');
@@ -101,6 +101,12 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 				item.append(symbol, ` ${count} ${count === 1 ? marker.one : marker.many}`);
 				return item;
 			});
+			const incoming = passage.threats.filter(function (threat) { return threat.delay; }).length;
+			if (incoming) {
+				const reserves = document.createElement('span');
+				reserves.textContent = '+ ' + incoming + ' reserves';
+				keys.push(reserves);
+			}
 			scoutKeyItems.replaceChildren('Starts', ...keys);
 		}
 		const report = state.convoy?.reports?.[state.wave - 1];
