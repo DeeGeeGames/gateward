@@ -38,8 +38,10 @@ export const createBackdrop = function (scene: Scene) {
 	const transform = new Object3D();
 	let gridSignature = ''; let rockSignature = '';
 	return function (state: State, view: View, cinematic = false) {
-		const origin = state.routeOrigin;
+		rocks.visible = !cinematic;
 		navigation.visible = !cinematic && state.status === 'fitting';
+		if (cinematic) return;
+		const origin = state.routeOrigin;
 		const spacing = gridSpacing(view.camera.zoom); const grid = backdropBounds(view, origin, spacing);
 		const gridKey = `${origin.x}/${origin.y}/${spacing}/${Object.values(grid).join('/')}`;
 		if (gridKey !== gridSignature) {
@@ -53,20 +55,20 @@ export const createBackdrop = function (scene: Scene) {
 		const cells = backdropBounds(view, origin, ROCK_CELL);
 		const nearX = Math.floor((state.ark.x - origin.x) / 200); const nearY = Math.floor((state.ark.y - origin.y) / 200);
 		const nearDetail = Math.max(0, Math.min(1, (view.camera.zoom - 0.25) / 0.4));
-		const rockKey = `${origin.x}/${origin.y}/${Object.values(cells).join('/')}/${nearX}/${nearY}/${nearDetail}/${cinematic}`;
+		const rockKey = `${origin.x}/${origin.y}/${Object.values(cells).join('/')}/${nearX}/${nearY}/${nearDetail}`;
 		if (rockKey !== rockSignature) {
 			rockSignature = rockKey;
 			const placements: ReturnType<typeof rockAt>[] = [];
 			for (let x = cells.left; x <= cells.right; x++) for (let y = cells.top; y <= cells.bottom; y++) {
 				const rock = rockAt(x, y);
-				if (Math.abs(rock.y) >= tactical(350) && rock.angle / (Math.PI * 2) > (cinematic ? 0.6 : 0.3)) placements.push({ ...rock, radius: rock.radius * 0.42 });
+				if (Math.abs(rock.y) >= tactical(350) && rock.angle / (Math.PI * 2) > 0.3) placements.push({ ...rock, radius: rock.radius * 0.42 });
 			}
 			// Small nearby debris preserves detail when zoomed in; the larger
 			// outer field remains legible across the expanded combat space. Fade
 			// small debris out at wide zoom so its local detail patch has no edge.
 			for (let x = nearX - 8; x <= nearX + 8; x++) for (let y = nearY - 8; y <= nearY + 8; y++) {
 				const rock = rockAt(x, y, 200, 1);
-				if (Math.abs(rock.y) >= 350 && rock.angle / (Math.PI * 2) > (cinematic ? 0.7 : 0.55)) placements.push({ ...rock, radius: rock.radius * nearDetail * 0.55 });
+				if (Math.abs(rock.y) >= 350 && rock.angle / (Math.PI * 2) > 0.55) placements.push({ ...rock, radius: rock.radius * nearDetail * 0.55 });
 			}
 			if (placements.length > rocks.instanceMatrix.count) { scene.remove(rocks); rocks.dispose(); rocks = new InstancedMesh(geometry, material, placements.length); scene.add(rocks); }
 			let index = 0;

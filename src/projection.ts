@@ -15,6 +15,11 @@ export interface View {
 	readonly camera: OrthographicCamera;
 }
 
+// A short landscape phone keeps the fleet to the right of the menu.
+export const stackedTitle = function (view: View) {
+	return view.width < 650 && (view.width <= 500 || view.height > 500);
+};
+
 const dimension = function (value: number): number { return Number.isFinite(value) && value > 0 ? value : 0; };
 const finitePoint = function (point: Point): boolean { return Number.isFinite(point.x) && Number.isFinite(point.y); };
 const usable = function (view: View): boolean { return view.width > 0 && view.height > 0; };

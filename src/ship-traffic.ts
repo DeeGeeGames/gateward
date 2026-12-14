@@ -15,12 +15,12 @@ export interface Hull {
 // Horizontal capsules with vertical clearance form conservative ship hulls.
 // Turrets, shields and engine plumes are deliberately outside these envelopes.
 const dimensions: Record<EnemyKind | EscortKind, readonly [number, number]> = {
-	interceptor: [6, 5], raider: [7.5, 5], bomber: [28, 16],
+	lock: [0, 85], interceptor: [6, 5], raider: [7.5, 5], bomber: [28, 16],
 	guardian: [26, 25], armored: [30, 30], flagship: [56, 50], carrier: [65, 65],
 };
 export const traffic = function (state: State): Hull[] {
 	return [{ id: 0, point: { ...state.ark, z: DECK_ALTITUDE }, angle: state.ark.angle, velocity: arkVelocity(state), radius: 52, spine: 100 },
-		...[...state.escorts, ...state.enemies].filter(function (ship) { return ship.hp > 0; }).map(function (ship): Hull {
+		...[...state.escorts, ...state.enemies].filter(function (ship) { return ship.hp > 0 && ship.kind !== 'lock'; }).map(function (ship): Hull {
 			const [radius, spine] = dimensions[ship.kind];
 			return { id: ship.id, point: ship, angle: ship.flight?.angle ?? ('angle' in ship ? ship.angle : 0), velocity: flightVelocity(ship.flight), radius, spine, launchParent: 'launchRemaining' in ship && (ship.launchRemaining ?? 0) > 0 ? ship.launchedBy : undefined };
 		})];
@@ -95,7 +95,7 @@ export const resolveTraffic = function (state: State): void {
 		}
 		const field = state.systems.interdiction.field;
 		if (field) for (const enemy of state.enemies) {
-			if (enemy.hp <= 0) continue;
+			if (enemy.hp <= 0 || enemy.kind === 'lock') continue;
 			const dx = enemy.x - field.world.x; const dy = enemy.y - field.world.y; const length = Math.hypot(dx, dy);
 			const radius = enemyClearance(enemy);
 			if (length >= radius) continue;

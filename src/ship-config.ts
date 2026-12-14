@@ -13,6 +13,7 @@ export const craftScale = function (kind: string): number {
 	return kind === 'raider' || kind === 'interceptor' ? 0.5 : 1.5;
 };
 export const enemyRadius = function (kind: string): number {
+	if (kind === 'lock') return 85;
 	return (kind === 'carrier' ? 85 : kind === 'flagship' ? 38 : kind === 'armored' ? 23 : 15) * craftScale(kind);
 };
 export const CARRIER_BAYS = [

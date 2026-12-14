@@ -19,7 +19,7 @@ export interface Flight {
 
 const clamp = function (value: number, limit: number): number { return Math.max(-limit, Math.min(limit, value)); };
 const length = function (point: Point): number { return Math.hypot(point.x, point.y); };
-export const isCapital = function (enemy: Pick<Enemy, 'kind'>): boolean { return enemy.kind === 'carrier' || enemy.kind === 'armored' || enemy.kind === 'flagship'; };
+export const isCapital = function (enemy: Pick<Enemy, 'kind'>): boolean { return enemy.kind === 'lock' || enemy.kind === 'carrier' || enemy.kind === 'armored' || enemy.kind === 'flagship'; };
 
 // Small-craft thrusters redirect momentum over time. Yaw also accelerates and
 // brakes, rather than immediately reaching the commanded turn rate.

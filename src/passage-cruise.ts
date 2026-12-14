@@ -1,3 +1,4 @@
+import { beltPending } from './belts';
 import { step, type State } from './simulation';
 
 export const STEP_SECONDS = 1 / 60;
@@ -9,7 +10,7 @@ export const canCruise = function (state: State): boolean {
 	// Use the simulation, including unobserved enemies and pending arrivals.
 	// Leave the final combat tick to settle payouts and expire every shot.
 	return state.convoy !== undefined && state.status === 'running' && state.hull > 0 && state.focused && !state.paused
-		&& state.enemies.length === 0 && state.arrivals.length === 0 && state.shots.length === 0;
+		&& !beltPending(state) && state.enemies.length === 0 && state.arrivals.length === 0 && state.shots.length === 0;
 };
 
 export const advanceCruise = function (state: State, seconds: number): number {

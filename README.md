@@ -1,27 +1,60 @@
 # Gateward
 
-Gateward is a browser-only reverse tower defense demo: build a convoy,
-launch it through a defense, watch the build work, then refit. Open
-`https://gateward.deegeegames.com/`. Query parameters do not choose a mode.
-The browser uses `createConvoyState`; `createState` remains the isolated legacy
-combat/scenario fixture entry point for existing machinery and tests.
+[Play Gateward](https://gateward.deegeegames.com/), a browser-only reverse tower
+defense game. Build a moving fortress, scout the next blockade, then watch the
+fleet fight its way through. Every refit is a chance to adjust the design.
+
+## The Last Crossing
+
+The main voyage takes 4,000 people from Ember Station to Meridian Gate. Cross
+Cinder Reach, The Pale and The Crown in **12 passages** covering 23.04 km.
+That gives nine minutes of travel at normal speed, plus as much planning time
+as you want. Choose **Standard** or **Veteran**. Veteran has tougher enemies,
+more reserves and less automatic recovery.
+
+- **Plot a course.** Eight forks offer detours for supplies, repairs, rescues or
+  one of two mutually exclusive fleet upgrades. The chart number fixes the
+  encounter layout. Revisit the chart with **M** before launch. Only a safe
+  arrival earns the chosen reward. Answer all five calls to bring home 10,780.
+- **Fit the fleet.** Choose a starting doctrine or Custom. The Guns tab can
+  refit a whole ship or one side of the ark at full trade-in value. Matching
+  guns keep their upgrades. Use Formation to build or swap ships. Place them
+  in gold salvage lanes for 140 salvage per lane, or away from red plasma.
+- **Break the blockade.** Guns fire automatically. Select a target to focus
+  eligible guns. **P** prioritizes the next gate lock. A live lock costs up to
+  340 shield and hull at the crossing. **Q** triggers Aegis for five seconds,
+  reducing lock, surge and plasma damage by 80%. **X** spends 100 shield to
+  increase firing rate by 80% for eight seconds, once per passage. Use the
+  on-screen buttons for all these commands on touch or controller.
+- **Recover and adapt.** Standard grants 175 salvage and up to 80 hull at each
+  refit. Veteran grants 140 and up to 45. Check Supplies for an extra package
+  and a report of losses and gun activity. Review the route and manifest on
+  arrival or defeat. Retry the same chart or start a fresh one.
+
+Each fitting stop is saved on the current browser origin in
+`gateward.voyage.v1.checkpoint`. Leaving mid-passage resumes at its last
+fitting. Victory or defeat retires the checkpoint and updates
+`gateward.voyage.v1.archive`. When another tab changes a checkpoint the older
+tab can keep playing with saving suspended. Short operations have separate
+records and leave a saved voyage in place.
 
 ## Passage rules
 
-Start with **650 salvage**, a 1200-hull ark and two blank turret platforms.
+Start with **650 salvage**, a 1200-hull ark and two frigates. A starting
+doctrine spends part of this budget on preinstalled weapons.
 Scout the next passage in the Fit drawer, choose weapons and formation, then
 press **Launch passage**. At least one fitted gun is required. Building freezes
 all simulation time, travel, income, repairs, recharge and cooldowns. No enemies
 spawn until explicit launch.
 
-The default **Kepler** operation has three **45-second** combat passages:
+The shortest operation, **Kepler**, has three **45-second** combat passages.
 
 1. **Port battery** introduces forward and flank coverage against port armor and a wide fighter screen.
 2. **Crossfire** brings three bombers to port and two armored ships to starboard. Players can shift a frigate toward the bombers or invest in the ark’s broadside guns.
 3. **Gate approach** brings a flagship, armored escort, four bombers and two fighters.
 
 Defenders enter in forward formations; capital ships maneuver into attack positions while fighters and bombers intercept the convoy.
-The convoy automatically travels the 5.76 km route at a fixed cruise speed
+The convoy automatically travels each route at a fixed cruise speed
 (about 42.67 m/s). Four reactor units are reserved for cruise and cannot be transferred; engine damage cannot stall it. The remaining six units can be split between weapons and shields. Weapons,
 shields and subsystem damage retain their existing combat effects. Passage
 completion depends on surviving the bounded travel period, not killing every
@@ -30,7 +63,7 @@ never deploys during fitting. A disabled convoy ship or a lost escort at any
 point makes the crossing an arrival with losses, even if a refit restores the
 chassis. Zero ark hull ends the crossing, including at the exit.
 
-After each non-final passage, gain **200 salvage and 120 hull** (capped at 1200).
+Short operations grant **200 salvage and up to 120 hull** at each refit.
 All mounts, engine, sensors and generator regain full integrity; platform chassis
 recover to full hull for free. Destroyed platform weapons remain lost. Existing
 shield charge and cooldowns carry over and freeze during fitting. No passive
@@ -83,16 +116,18 @@ hull repair crew; S does the same for sensors; I opens interdiction placement.
 
 Standard controller: Y opens/closes the last drawer (Fit initially); bumpers
 switch drawers; D-pad up/down moves focus; left/right changes a formation or
-other selected dropdown; A activates; B returns; Start pauses. Close Fit with B
-before navigating to Launch in the main command controls. Slots can also be
+other selected dropdown; A activates; B returns; Start pauses. Launch is available
+while the fitting drawer is open. Slots can also be
 changed by A on their dropdown. A newly connected/refocused pad must release
-held buttons before issuing commands.
+held buttons before issuing commands. During combat, press **X** for Aegis.
+On a voyage, click the left stick to focus a gate lock or the right stick to
+activate Overdrive.
 
 Escorts, radar coverage, reactor transfers, shields, repair crews, priority
 selection, Aegis and interdiction remain optional tools in their existing drawers.
 The core convoy automatically travels and fires without these orders. Four crews
 can repair ark hull/equipment during combat; they cannot repair platform hull.
-When the last hostile, incoming formation and projectile have cleared, **Cruise
+When enemies, reserves, projectiles and pending hazards are clear, **Cruise
 to exit** accelerates the remaining passage. Press **V** or select the command
 to start or stop cruising. Repairs, recharge and travel continue to use normal
 simulation ticks, and the next passage starts at the player's chosen speed.
@@ -115,19 +150,19 @@ performance, speaker output, balance or owner acceptance.
 
 ## Passage debriefs
 
-The Fit drawer opens on preparation and after each surviving passage. A persistent
+The voyage chart opens at every stop. In short operations, Fit opens directly. A persistent
 report records ark hull before and after combat, destroyed hostiles, combat salvage,
 disabled platforms and lost weapons before automatic recovery occurs. Refit supply
-and actual hull recovery are listed separately. Combat salvage counts kill rewards,
+and actual hull recovery are listed separately. Combat salvage counts kill rewards and recovered wreckage,
 independent of spending on escorts during a passage. The final screen retains each
 passage report, with optional ship-system statistics under an expandable section.
 
-## Operations and local records
+## Short operations and local records
 
 Choose an operation before preparing the convoy. Kepler has three passages over
 5.76 km; Long Wake has five over 9.60 km, alternating fighter screens, armored
 columns and bomber corridors; Iron Crossing has six over 11.52 km and ends with
-two flagships. Every operation starts with the same budget and blank fleet.
+two flagships. Every operation starts with the same budget and two frigates.
 Cruise speed, 45-second combat passages and refit rules remain consistent.
 
 All operations are available immediately. Each operation records intact arrivals,
@@ -137,25 +172,24 @@ their arrival totals and best hull. Those arrivals have unknown loss history.
 Missing, corrupt or unavailable storage does not prevent play. Retry keeps
 the chosen operation; the results screen also returns to operation selection.
 
-## Demo presentation and first crossing
+## First crossing and controls
 
-The operation screen offers three optional **starting doctrines**, purchased from
-that operation's normal 650 salvage budget: Balanced screen (505), Iron broadside
-(610), and Forward spearhead (590). Custom starts with the original blank convoy.
+The title screen offers three optional **starting doctrines** purchased from
+the normal budget. Balanced screen costs 505, Iron broadside costs 610,
+and Forward spearhead costs 590. Custom starts with the original blank convoy.
 A doctrine is only applied to an untouched initial fitting state; it cannot
 silently replace a customized build. Every purchased weapon retains normal full
 refit refunds. During fitting, scout symbols mark enemy starting positions on
 the battlefield beside the selected gun's firing arc. They rotate with the view.
 The scout names the incoming threats and suggests a formation or fitting choice.
 
-Each surviving nonfinal passage also offers **one optional support package**:
-up to 100 additional ark hull, 80 additional salvage, or a full shield recharge.
-This is in addition to the existing 200 salvage/120 hull refit supplies. A choice
+Each surviving nonfinal passage also offers **one optional support package**.
+Choose up to 100 extra ark hull, 80 more salvage, or a full shield recharge. A choice
 is available only during that refit and expires on launch. Full hull/shields
 cannot consume a repair/recharge choice. Reports record the actual additional
 supplies separately.
 
-The demo adds detailed convoy hull silhouettes, a procedural planetary backdrop,
+Gateward uses detailed convoy hull silhouettes, procedural planetary backdrops,
 phase-specific presentation, and an original adaptive Web Audio score. An arrival
 with losses has its own quieter score and descending three-note cue. Music and
 effects have separate levels in Menu; mute and reduced-motion preferences persist
@@ -168,12 +202,8 @@ controllers use the **right stick** to orbit, **RT/LT** to zoom, and D-pad left/
 to adjust selected volume sliders. Camera input is disabled inside menus, radar,
 inspectors and contextual actions; sticks/triggers must return to neutral before
 camera control resumes. Mouse orbit remains available on the exposed battlefield
-beside a drawer. Restart and returning to operation selection from pause require
-a second activation, with an explicit warning that the current operation is lost.
-
-This remains a browser demo. There is no Steam integration or desktop package.
-Automated simulation and browser checks do not establish controller hardware
-feel, speaker balance, subjective balance, or sustained performance on target PCs.
+beside a drawer. Restarting or abandoning an unsaved run requires a second activation.
+Use Save & exit to leave a voyage with a checkpoint.
 
 Passage reports also retain **weapon activity** for every gun fitted at departure,
 including weapons later destroyed. Projectile weapons report actual shots fired;

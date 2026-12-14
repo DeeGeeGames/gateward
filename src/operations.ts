@@ -4,7 +4,7 @@ export interface Passage {
 	readonly name: string;
 	readonly scout: string;
 	readonly scoutCue?: string;
-	readonly threats: readonly { readonly kind: EnemyKind; readonly x: number; readonly y: number }[];
+	readonly threats: readonly { readonly kind: EnemyKind; readonly delay?: number; readonly x: number; readonly y: number }[];
 }
 
 export const KEPLER_PASSAGES = [
