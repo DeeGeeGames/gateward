@@ -55,7 +55,11 @@ export const createRadar = function (host: HTMLElement, getState: () => State, a
 	const footer = node('footer', 'radar-footer'); const footerText = node('p');
 	const actions = node('div', 'radar-actions');
 	const repair = control('Assign array crew', function () { callbacks.repair(); update(); });
-	const pause = control('Pause', callbacks.pause); const close = control('Battle view · T / Esc', callbacks.close); actions.append(repair, pause, close); footer.append(footerText, actions); surface.append(footer);
+	const pause = control('Pause', callbacks.pause);
+	const close = control('Back', callbacks.close);
+	close.setAttribute('aria-label', 'Back to fleet');
+	top.append(pause, close);
+	actions.append(repair); footer.append(footerText, actions); surface.append(footer);
 	const markerNodes = new Map<string, SVGGElement>();
 	const selection = function () { return contacts.find(function (contact) { return selectedId !== undefined && contact.ids.includes(selectedId); }); };
 	const contactName = function (contact: RadarContact) { return contact.intel === 'classified' ? `${contact.kind} ${contact.ids[0]}` : 'Unclassified group'; };

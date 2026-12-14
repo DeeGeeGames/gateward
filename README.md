@@ -80,7 +80,8 @@ fitting refunds **100% of the weapon and upgrades**. Fitting, selling, upgrading
 and formation changes are rejected during combat, pause and loss of focus.
 
 Choose a position on the six-slot inner or eight-slot middle ring in Fit. Slots hold
-one platform each; choosing an occupied slot **swaps the occupants**, preserving
+one platform each. Select **Move / swap ship**, preview a destination and confirm.
+Confirming an occupied destination **swaps the occupants**, preserving
 their identities, weapons and upgrades. The platforms follow fixed ark-relative
 stations automatically. Inner and middle rings offer different coverage and exposure. Their guns face
 outward from that station with **120° arcs**, while ark guns face their flank.
@@ -108,17 +109,19 @@ reduced motion skips the transition. Fleet also selects ships by keyboard or
 controller, including docked fighters. Use Fit to select mounts, buy/sell/upgrade,
 choose formation and launch. Left-drag, right-drag or touch-drag orbits; wheel or
 pinch zooms. Reset view restores the camera and follows the ark.
-Keyboard: Tab/Shift-Tab and Enter operate every build and formation
+Keyboard arrows, Tab/Shift-Tab and Enter operate every build and formation
 control; 1–8 select ark mounts. All twelve mounts have accessible named buttons.
 Space pauses; Escape cancels placement, closes the drawer, then pauses.
-T opens radar; C opens escort coverage; Q activates Aegis; E assigns/releases a
+N cycles visible targets and then restores automatic targeting.
+T opens radar. C opens escort coverage. Q activates Aegis; E assigns/releases a
 hull repair crew; S does the same for sensors; I opens interdiction placement.
 
-Standard controller: Y opens/closes the last drawer (Fit initially); bumpers
-switch drawers; D-pad up/down moves focus; left/right changes a formation or
-other selected dropdown; A activates; B returns; Start pauses. Launch is available
-while the fitting drawer is open. Slots can also be
-changed by A on their dropdown. A newly connected/refocused pad must release
+On a **standard controller**, move with the D-pad or left stick. Press A to
+select and B to go back. View steps through controls in sequence. Bumpers
+switch modes on the title screen and cycle fitting sections and systems in
+play. Y toggles the last drawer. Start pauses. The right stick scrolls an open
+panel. Left and right adjust sliders and lists. Press **X** to launch from
+fitting or select Launch passage. A newly connected/refocused pad must release
 held buttons before issuing commands. During combat, press **X** for Aegis.
 On a voyage, click the left stick to focus a gate lock or the right stick to
 activate Overdrive.

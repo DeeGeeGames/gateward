@@ -70,3 +70,25 @@
 	.radar-screen { padding:8px; }.radar-surface { padding:12px; }.radar-top strong { font-size:12px; }.radar-top small { font-size:9px; }.radar-vitals { font-size:10px; }
 	.radar-toolbar { flex-direction:column; align-items:flex-start; }.radar-toolbar h2 { font-size:17px; }.radar-body { grid-template-columns:1fr; gap:0; }.radar-detail { border-left:0; border-top:1px solid var(--line); padding:14px 0 0; }.radar-detail h3 { margin-top:14px; }.radar-readout { display:grid; grid-template-columns:1fr 1fr; gap:0 14px; }.radar-footer { flex-direction:column; align-items:flex-start; margin-top:14px; }.radar-actions { justify-content:flex-start; }.radar-notice { font-size:11px; }.radar-legend { font-size:10px; }
 }
+
+/* Returning to the fleet stays a single action even below the live scope. */
+.radar-screen { scroll-padding-top:calc(66px + env(safe-area-inset-top)); }
+.radar-top {
+	position:sticky; top:env(safe-area-inset-top); z-index:1; gap:8px;
+	background:#0a1c26; padding:6px 0;
+}
+.radar-live { margin-left:auto; }
+.radar-top button { min-width:72px; font-size:14px; }
+.radar-top button:last-child { border-color:var(--mint); color:var(--mint); }
+.radar-scope svg { max-height:min(620px,58dvh); }
+@media(min-width:850px) {
+	.radar-body { grid-template-columns:minmax(0,1fr) min(32vw,340px); }
+	.radar-detail :is(button,select,.radar-explanation) { font-size:14px; }
+}
+@media(max-width:490px) {
+	.radar-top { gap:4px; }
+	.radar-top small { display:none; }
+	.radar-top strong { font-size:10px; letter-spacing:.08em; }
+	.radar-top button { min-width:50px; padding:6px; font-size:13px; }
+	.radar-live { font-size:10px; }
+}

@@ -1,3 +1,4 @@
+import { createPrompts } from './prompts';
 import { beltStatus } from './belts';
 import { createFleetDesk } from './fleet-desk';
 import { renderChart, renderLogbook } from './navigation';
@@ -31,7 +32,7 @@ import { journeyFor } from './journey';
 import { createEngineeringPanel } from './engineering-panel';
 import { effectiveOutputs, conditionMultiplier } from './systems';
 import { contactDescription, inspectorName, presetFor, priorityCoverage, type Inspector } from './play-screen';
-import { contactIntel, SENSOR_CONFIG, sensorRanges } from './sensors';
+import { canAcquire, contactIntel, SENSOR_CONFIG, sensorRanges } from './sensors';
 import { createInterdictionPanel } from './interdiction-panel';
 import { describeCrossingLosses, operationOutcome, systemsResultMessage, systemsSummary } from './trial-summary';
 
@@ -55,13 +56,20 @@ const shutdown = await mountGame('game', async function (container) {
 		pulse: button('pulse'), pulseInfo: element('pulse-info'), pulseState: element('pulse-state'), repair: button('repair'), repairInfo: element('repair-info'),
 		chart: element('chart'), brief: element('brief'), pausePanel: element('pause-panel'), result: element('result'), message: element('message'), hint: element('field-hint'), clear: button('clear-target'),
 	};
+	const prompts = createPrompts(element('prompts'));
+	container.dataset['input'] = matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse';
+	let showMountActions = false;
 	const mountButtons: HTMLButtonElement[] = [];
 	const syncMountButtons = function () {
 		while (mountButtons.length > state.mounts.length) mountButtons.pop()?.remove();
 		while (mountButtons.length < state.mounts.length) {
 			const i = mountButtons.length;
 			const control = document.createElement('button'); control.type = 'button';
-			control.addEventListener('click', function () { if (available()) { selectMount(i); inspectedContact = undefined; openInspector('mounts'); placement = undefined; } }, options);
+			control.addEventListener('click', function () {
+				if (!available()) return;
+				selectMount(i); inspectedContact = undefined; openInspector('mounts'); placement = undefined;
+				if (state.status === 'fitting') showMountActions = true;
+			}, options);
 			element('mounts').append(control); mountButtons.push(control);
 		}
 	};
@@ -111,37 +119,42 @@ const shutdown = await mountGame('game', async function (container) {
 		button('open-radar').setAttribute('aria-expanded', String(open));
 		pointers.clear(); multiTouch = false; placement = undefined; presentation.cancelInteraction();
 		for (const child of container.children) if (child instanceof HTMLElement && child !== radarHost && child !== ui.pausePanel && child !== ui.result && child !== ui.brief) child.inert = open;
-		if (open) { contextActions.close(); closeInspector(); radar.update(); radar.focus(); }
+		if (open) { contextActions.close(); closeInspector(); radarHost.scrollTop = 0; radar.update(); radar.focus(); }
 		else button('open-radar').focus({ preventScroll: true });
 	};
-	let inspectorReturn: HTMLElement | undefined;
 	const openInspector = function (view: Inspector) {
 		if (!available()) return;
 		stopCruise();
 		contextActions.close();
-		if (!inspector) inspectorReturn = document.activeElement instanceof HTMLElement ? document.activeElement : element('coverage-tab');
 		pointers.clear(); multiTouch = false; presentation.cancelInteraction();
 		if (inspector !== view) { const content = container.querySelector('.inspector-content'); if (content instanceof HTMLElement) content.scrollTop = 0; }
 		inspector = view; lastInspector = view; element('inspector').hidden = false; container.dataset['inspectorOpen'] = 'true';
 		for (const section of container.querySelectorAll<HTMLElement>('[data-inspector-content]')) section.hidden = section.dataset['inspectorContent'] !== view;
 		for (const control of container.querySelectorAll<HTMLButtonElement>('[data-inspector]')) { control.setAttribute('aria-pressed', String(control.dataset['inspector'] === view)); control.setAttribute('aria-expanded', String(control.dataset['inspector'] === view)); control.setAttribute('aria-controls', 'inspector'); }
-		label(element('inspector-title'), view === 'coverage' ? 'Escort coverage' : view === 'fleet' ? 'Fleet camera' : view === 'mounts' ? 'Weapon mounts' : view === 'contact' ? 'Contact' : view === 'field' ? 'Interdiction field' : view === 'reactor' ? 'Reactor allocation' : view === 'escorts' ? 'Escort bay' : 'Sensor array');
+		label(element('inspector-title'), view === 'coverage' ? 'Escort coverage' : view === 'fleet' ? 'Fleet camera' : view === 'mounts' ? state.status === 'fitting' ? 'Outfit fleet' : 'Gun status' : view === 'contact' ? 'Contact' : view === 'field' ? 'Interdiction field' : view === 'reactor' ? 'Reactor allocation' : view === 'escorts' ? 'Escort bay' : 'Sensor array');
 		button('open-systems').setAttribute('aria-expanded', 'true'); button('open-reactor').setAttribute('aria-expanded', String(view === 'reactor')); button('field-entry').setAttribute('aria-expanded', String(view === 'field'));
 	};
 	const closeInspector = function () {
+		const tab = container.querySelector<HTMLButtonElement>('.edge-tabs [aria-pressed=true]');
 		for (const control of container.querySelectorAll<HTMLButtonElement>('[data-inspector]')) { control.setAttribute('aria-pressed', 'false'); control.setAttribute('aria-expanded', 'false'); }
 		inspector = undefined; element('inspector').hidden = true; container.dataset['inspectorOpen'] = 'false';
 		button('open-systems').setAttribute('aria-expanded', 'false'); button('open-reactor').setAttribute('aria-expanded', 'false'); button('field-entry').setAttribute('aria-expanded', 'false');
-		const target = inspectorReturn?.isConnected && !inspectorReturn.closest('[hidden]') ? inspectorReturn : element('coverage-tab');
-		target.focus({ preventScroll: true });
+		const target = tab?.dataset['inspector'] === 'field' ? button('field-entry') : tab;
+		if (target?.getClientRects().length) {
+			target.focus({ preventScroll: true });
+			target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		}
 	};
 	const available = function () { return contextAvailable && state.focused && !briefing && !paused && !chartOpen && (state.status === 'fitting' || state.status === 'running'); };
 	const focusCanvas = function () { for (const child of container.children) if (child instanceof HTMLElement) child.inert = false; if (radarOpen) { for (const child of container.children) if (child instanceof HTMLElement && child !== radarHost && child !== ui.pausePanel && child !== ui.result && child !== ui.brief) child.inert = true; radar.focus(); } else canvas.focus({ preventScroll: true }); };
+	let beforePause: HTMLElement | undefined;
+	let restoreFocus: HTMLElement | undefined;
 	const setPause = function (value: boolean) {
 		restartIntent = undefined; element('restart-warning').hidden = true;
 		if (briefing || state.status === 'won' || state.status === 'lost') return;
 		if (!value && !contextAvailable) return;
 		if (value) {
+			if (!paused && document.activeElement instanceof HTMLElement) beforePause = document.activeElement;
 			saveFit();
 			label(element('pause-intro'), !state.voyage ? 'The convoy is safe while paused.' : saveStatus === 'saved' ? 'Saved on this device. Continue from the last fitting stop.' : saveStatus === 'conflict' ? 'Another tab changed the checkpoint. This tab will continue without saving.' : 'Local saving unavailable. Keep this tab open to continue.');
 			stopCruise(); contextActions.close(); pointers.clear(); multiTouch = false; presentation.cancelInteraction(); }
@@ -149,9 +162,15 @@ const shutdown = await mountGame('game', async function (container) {
 		ui.pausePanel.inert = false; radarHost.inert = value;
 		paused = value; state.paused = value; placement = undefined; accumulator = 0; ui.pausePanel.hidden = !paused;
 		ui.chart.hidden = !chartOpen || paused;
-		if (paused) button('resume').focus({ preventScroll: true });
+		if (paused) {
+			ui.pausePanel.scrollTop = 0;
+			button('resume').focus({ preventScroll: true });
+		}
 		else if (chartOpen) { ui.chart.inert = false; focusChart(); }
-		else focusCanvas();
+		else {
+			focusCanvas();
+			restoreFocus = beforePause === ui.pause ? undefined : beforePause;
+		}
 	};
 	const presentation = await createPresentation(canvas);
 	const focusShip = function (id: FleetFocus) {
@@ -212,7 +231,8 @@ const shutdown = await mountGame('game', async function (container) {
 			chartOpen = false; ui.chart.hidden = true;
 			audio.play('order'); saveFit(); presentation.resetCamera();
 			openInspector('mounts');
-			desk.show('Guns');
+			const report = state.convoy?.reports?.at(-1);
+			desk.show(report && !report.support ? 'Supplies' : 'Guns');
 			focusCanvas();
 			notify(state, state.wave ? 'Refit before launch. Supplies are available for this stop.' : 'Select a ship to move it or a mount to change its gun.');
 		});
@@ -235,7 +255,7 @@ const shutdown = await mountGame('game', async function (container) {
 		presentation.resetCamera();
 		saveFit();
 		if (state.voyage && state.voyage.path.length === state.wave) openChart();
-		else if (state.voyage) desk.show('Guns');
+		else desk.show('Guns');
 	};
 	const restart = function (reroll = false) {
 		const previous = !briefing ? state.voyage : undefined;
@@ -253,24 +273,24 @@ const shutdown = await mountGame('game', async function (container) {
 	};
 	const selectMount = function (index: number, follow = state.status !== 'fitting') {
 		selected = index;
-		if (state.voyage && state.status === 'fitting') desk.show('Guns');
+		if (state.status === 'fitting') desk.show('Guns');
 		const mount = state.mounts[index];
 		if (mount && follow) focusShip(mount.platform === undefined ? 'ark' : `platform:${mount.platform}`);
 		const platform = state.convoy?.platforms.find(function (platform) { return platform.id === mount?.platform; });
 		if (platform) shipyard.select(platform.slot);
 	};
 	const desk = createFleetDesk(element('quick-yard'), function () { return state; }, function () { return selected; }, order, abort.signal);
-	const shipyard = createShipyardPanel(element('platform-formation'), function () { return state; }, available, order, function (index) { selectMount(index); inspectedContact = undefined; placement = undefined; openInspector('mounts'); element('mount-title').scrollIntoView({ block: 'nearest' }); }, abort.signal);
+	const shipyard = createShipyardPanel(element('platform-formation'), function () { return state; }, available, order, function (index) { selectMount(index); inspectedContact = undefined; placement = undefined; openInspector('mounts'); showMountActions = true; }, abort.signal);
 	const moveSelected = button('position-frigate');
 	moveSelected.addEventListener('click', function () {
 		if (!available() || state.status !== 'fitting') return;
 		const platform = state.convoy?.platforms.find(function (ship) { return ship.id === state.mounts[selected]?.platform; });
 		if (platform) {
-			if (state.voyage) desk.show('Formation');
+			desk.show('Formation');
 			shipyard.focusMove(platform.slot);
 		}
 	}, options);
-	const contextActions = createContextActions(container, { state: function () { return state; }, active: available, order, mount: function (index) { selectMount(index, true); }, slot: function (slot) { shipyard.select(slot); if (state.voyage && state.status === 'fitting') desk.show('Formation'); }, inspect: openInspector, follow: focusShip, focus: focusCanvas }, abort.signal);
+	const contextActions = createContextActions(container, { state: function () { return state; }, active: available, order, mount: function (index) { selectMount(index, true); }, slot: function (slot) { shipyard.select(slot); if (state.status === 'fitting') desk.show('Formation'); }, inspect: openInspector, follow: focusShip, focus: focusCanvas }, abort.signal);
 	const cruiseAvailable = function () {
 		return available() && !document.hidden && !radarOpen && !placement && !contextActions.isOpen() && canCruise(state);
 	};
@@ -354,6 +374,17 @@ const shutdown = await mountGame('game', async function (container) {
 	button('continue-voyage').addEventListener('click', function () { if (briefing && resumeState) start(resumeState); }, options);
 	button('show-chart').addEventListener('click', openChart, options);
 	button('chart-menu').addEventListener('click', function () { setPause(true); }, options);
+	const cycleTarget = button('cycle-target');
+	cycleTarget.addEventListener('click', function () {
+		if (!available() || state.status !== 'running' || radarOpen) return;
+		const contacts = state.enemies.filter(function (enemy) { return enemy.hp > 0 && canAcquire(state, enemy); });
+		const index = contacts.findIndex(function (enemy) { return enemy.id === state.priority; });
+		const next = contacts[index + 1];
+		if (setPriority(state, next?.id)) {
+			inspectedContact = next?.id;
+			notify(state, next ? contactDescription(state, next.id) : 'Automatic targeting restored.');
+		}
+	}, options);
 	const nextLock = function () {
 		return state.enemies.find(function (e) { return e.kind === 'lock' && e.hp > 0 && e.x > state.ark.x; });
 	};
@@ -386,6 +417,7 @@ const shutdown = await mountGame('game', async function (container) {
 	};
 	button('choose-operation').addEventListener('click', showOperations, options);
 	button('prepare').disabled = false;
+	button(resumeState ? 'continue-voyage' : 'prepare').focus({ preventScroll: true });
 
 	const radar = createRadar(radarHost, function () { return state; }, available, { close: function () { setRadar(false); }, pause: function () { setPause(true); }, repair: function () { order(function () { return repairSensors(state); }); }, selectedMount: function () { return selected; } }, abort.signal);
 	button('open-radar').addEventListener('click', function () { setRadar(!radarOpen); }, options);
@@ -397,7 +429,7 @@ const shutdown = await mountGame('game', async function (container) {
 	button('open-systems').addEventListener('click', function () { if (inspector) closeInspector(); else openInspector(lastInspector); }, options);
 	button('open-reactor').addEventListener('click', function () { openInspector('reactor'); }, options);
 	for (const control of container.querySelectorAll<HTMLButtonElement>('[data-inspector]')) control.addEventListener('click', function () {
-		const view = inspectorName(control.dataset['inspector']); if (view) { if (inspector === view) closeInspector(); else { openInspector(view); if (inspector === view) inspectorReturn = control; element('close-inspector').focus({ preventScroll: true }); } }
+		const view = inspectorName(control.dataset['inspector']); if (view) { if (inspector === view) closeInspector(); else { openInspector(view); focusInspector(); } }
 	}, options);
 	button('field-entry').addEventListener('click', function () {
 		if (placement || interdictionReason(state)) openInspector('field'); else aimPlacement(worldPoint(state, { x: tactical(300), y: 0 }));
@@ -463,8 +495,27 @@ const shutdown = await mountGame('game', async function (container) {
 	canvas.addEventListener('pointerup', function (event) { releasePointer(event, false); }, options);
 	canvas.addEventListener('pointercancel', function (event) { releasePointer(event, true); pointers.clear(); multiTouch = false; presentation.cancelInteraction(); }, options);
 	window.addEventListener('pointerup', function (event) { pointers.delete(event.pointerId); if (pointers.size === 0) multiTouch = false; }, options);
+	const cancelNewVoyage = function () {
+		if (!briefing || element('replace-warning').hidden) return false;
+		element('replace-warning').hidden = true;
+		button('continue-voyage').focus();
+		return true;
+	};
+	const collapseDetail = function () {
+		const detail = document.activeElement?.closest('details[open]');
+		if (!(detail instanceof HTMLDetailsElement)) return false;
+		detail.open = false;
+		detail.querySelector('summary')?.focus();
+		return true;
+	};
+	const leaveChart = function () {
+		if (!ui.chart.querySelector('.plotted')) { setPause(true); return; }
+		chartOpen = false; ui.chart.hidden = true;
+		focusCanvas(); openInspector('mounts');
+	};
 	window.addEventListener('keydown', function (event) {
 		if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+		if (event.code === 'Escape' && (collapseDetail() || cancelNewVoyage() || (available() && shipyard.cancelMove()))) { event.preventDefault(); return; }
 		if (event.code === 'Tab') {
 			const modal = modalRoot();
 			if (modal) {
@@ -480,7 +531,7 @@ const shutdown = await mountGame('game', async function (container) {
 		// Preserve native keyboard activation when navigating DOM controls.
 		if (event.code === 'Space' && (event.target instanceof HTMLButtonElement || event.target instanceof HTMLElement && event.target.tagName === 'SUMMARY')) return;
 		if (chartOpen && !paused) {
-			if (event.code === 'Escape') { event.preventDefault(); setPause(true); }
+			if (event.code === 'Escape') { event.preventDefault(); leaveChart(); }
 			return;
 		}
 		if (event.code === 'Escape' && radarOpen && !paused) { event.preventDefault(); setRadar(false); return; }
@@ -493,12 +544,13 @@ const shutdown = await mountGame('game', async function (container) {
 		if (!available()) return;
 		if (radarOpen && event.code !== 'KeyS' && event.code !== 'KeyQ' && event.code !== 'KeyE') return;
 		if (event.code === 'KeyM' && state.voyage && state.status === 'fitting') { event.preventDefault(); openChart(); return; }
+		if (event.code === 'KeyN') { event.preventDefault(); cycleTarget.click(); return; }
 		if (event.code === 'KeyP' && nextLock()) { event.preventDefault(); button('focus-lock').click(); return; }
 		if (event.code === 'KeyX' && state.voyage && state.status === 'running') { event.preventDefault(); order(function () { return overdrive(state); }); return; }
 		if (event.code === 'KeyV' && cruiseAvailable()) { event.preventDefault(); toggleCruise(); return; }
-		if (event.code === 'KeyF') { event.preventDefault(); if (inspector === 'mounts') closeInspector(); else openInspector('mounts'); return; }
+		if (event.code === 'KeyF') { event.preventDefault(); if (inspector === 'mounts') closeInspector(); else { openInspector('mounts'); focusInspector(); } return; }
 		if (event.code === 'KeyL') { event.preventDefault(); if (state.status === 'fitting') ui.depart.click(); return; }
-		if (event.code === 'KeyC') { event.preventDefault(); if (inspector === 'coverage') closeInspector(); else { openInspector('coverage'); element('close-inspector').focus({ preventScroll: true }); } return; }
+		if (event.code === 'KeyC') { event.preventDefault(); if (inspector === 'coverage') closeInspector(); else { openInspector('coverage'); focusInspector(); } return; }
 		if (event.code === 'KeyI') { event.preventDefault(); if (placement) cancelPlacement(); else aimPlacement(worldPoint(state, { x: tactical(300), y: 0 })); return; }
 		if (placement && event.target === canvas) {
 			const adjustment = event.code === 'ArrowUp' ? { x: tactical(20), y: 0 } : event.code === 'ArrowDown' ? { x: -tactical(20), y: 0 } : event.code === 'ArrowLeft' ? { x: 0, y: -tactical(20) } : event.code === 'ArrowRight' ? { x: 0, y: tactical(20) } : undefined;
@@ -506,7 +558,7 @@ const shutdown = await mountGame('game', async function (container) {
 			if (event.code === 'Enter') { event.preventDefault(); confirmPlacement(); return; }
 		}
 		const index = ['Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8'].indexOf(event.code);
-		if (index >= 0) { selectMount(index); inspectedContact = undefined; openInspector('mounts'); cancelPlacement(); event.preventDefault(); }
+		if (index >= 0) { selectMount(index); showMountActions = state.status === 'fitting'; inspectedContact = undefined; openInspector('mounts'); cancelPlacement(); event.preventDefault(); }
 		if (event.code === 'KeyQ') { event.preventDefault(); order(function () { return pulse(state); }); }
 		if (event.code === 'KeyE') { event.preventDefault(); order(function () { return repair(state); }); }
 		if (event.code === 'KeyS') { event.preventDefault(); order(function () { return repairSensors(state); }); }
@@ -516,6 +568,15 @@ const shutdown = await mountGame('game', async function (container) {
 	document.addEventListener('visibilitychange', function () { if (document.hidden) { pointers.clear(); multiTouch = false; presentation.cancelInteraction(); state.focused = false; audio.setActive(false); setPause(true); } }, options);
 	window.addEventListener('focus', function () { state.focused = true; }, options);
 	document.addEventListener('visibilitychange', function () { if (!document.hidden) state.focused = true; }, options);
+	const promptSurface = function () {
+		if (briefing) return 'home';
+		if (paused) return 'paused';
+		if (chartOpen) return state.voyage?.path[state.wave] === undefined ? 'chart' : 'plotted';
+		if (radarOpen) return 'radar';
+		if (!ui.result.hidden) return 'result';
+		if (contextActions.isOpen()) return 'context';
+		return state.status === 'fitting' ? 'fit' : 'battle';
+	};
 	const hud = function () {
 		container.dataset['fitting'] = String(state.status === 'fitting');
 		container.dataset['screen'] = briefing ? 'briefing' : paused ? 'paused' : state.status;
@@ -527,6 +588,10 @@ const shutdown = await mountGame('game', async function (container) {
 		const voyage = state.voyage;
 		const belt = beltStatus(state);
 		const lock = nextLock();
+		prompts(promptSurface(), container.dataset['input'] === 'pad', !!inspector, !!voyage, !!lock);
+		cycleTarget.hidden = state.status !== 'running' || canCruise(state);
+		cycleTarget.disabled = !state.enemies.some(function (enemy) { return enemy.hp > 0 && canAcquire(state, enemy); });
+		label(cycleTarget, state.priority === undefined ? 'Focus target' : 'Next target');
 		const focusLock = button('focus-lock');
 		focusLock.hidden = !lock || state.status !== 'running';
 		const crossing = lock ? (lock.x - state.ark.x) / (state.ark.speed || 1920 / PASSAGE_SECONDS) : Infinity;
@@ -557,14 +622,9 @@ const shutdown = await mountGame('game', async function (container) {
 		desk.update();
 		demoUI.update();
 		const cluster = container.querySelector<HTMLElement>('.command-cluster');
-		const sensorFeed = container.querySelector<HTMLElement>('.sector');
-		if (cluster && sensorFeed) {
-			const height = `${Math.ceil(cluster.getBoundingClientRect().height)}px`;
-			const top = `${Math.ceil(Math.max(...[sensorFeed, element('travel-eta')].filter(function (node) { return !node.hidden; }).map(function (node) { return node.getBoundingClientRect().bottom; })) - container.getBoundingClientRect().top) + 8}px`;
+		if (cluster) {
+			const height = Math.ceil(cluster.getBoundingClientRect().height) + 'px';
 			if (container.style.getPropertyValue('--command-height') !== height) container.style.setProperty('--command-height', height);
-			if (container.style.getPropertyValue('--sheet-top') !== top) container.style.setProperty('--sheet-top', top);
-			const sideTop = `${Math.ceil(Math.max(sensorFeed.getBoundingClientRect().bottom, ui.pause.getBoundingClientRect().bottom) - container.getBoundingClientRect().top) + 8}px`;
-			if (container.style.getPropertyValue('--side-top') !== sideTop) container.style.setProperty('--side-top', sideTop);
 		}
 		contextActions.update();
 		drawerCoverage.update(); fleetPanel(); escortPanel(); engineeringPanel(); interdictionPanel(); canvas.classList.toggle('placing-field', !!placement);
@@ -640,7 +700,9 @@ const shutdown = await mountGame('game', async function (container) {
 		label(ui.waveInfo, state.status === 'fitting' ? `Scout: ${passagesFor(state)[state.wave]?.name ?? 'Arrival'}` : travelStatus);
 		for (const [i, control] of mountButtons.entries()) {
 			const m = state.mounts[i]; if (!m) continue;
-			label(control, `${i + 1} ${m.weapon ? m.weapon === 'flak' ? 'F' : m.weapon === 'rail' ? 'R' : m.weapon === 'beam' ? 'B' : 'M' : '·'}${m.level > 1 ? ` ${'⁺'.repeat(m.level - 1)}` : ''}${m.weapon && m.integrity < 50 ? m.integrity <= 0 ? ' OFF' : ' IMP' : ''}`);
+			const name = m.weapon ? WEAPONS[m.weapon].name : 'Empty';
+			const status = m.integrity <= 0 ? 'OFF' : m.integrity < 50 ? 'DMG' : m.level > 1 ? '+'.repeat(m.level - 1) : '';
+			label(control, `${i + 1} ${status}\n${name}`);
 			control.classList.toggle('selected', selected === i); control.classList.toggle('fitted', !!m.weapon); control.setAttribute('aria-pressed', String(selected === i)); control.disabled = !active;
 			control.setAttribute('aria-label', `Mount ${i + 1}, ${m.weapon ? `${WEAPONS[m.weapon].name} level ${m.level}, integrity ${Math.ceil(m.integrity)} percent, ${m.integrity <= 0 ? 'offline' : m.integrity < 50 ? 'impaired' : 'functional'}` : 'empty'}`);
 		}
@@ -650,13 +712,24 @@ const shutdown = await mountGame('game', async function (container) {
 		label(ui.mountInfo, `${ui.mountInfo.textContent} · ${Math.ceil(mount.integrity)}% ${mount.integrity <= 0 ? 'OFFLINE' : mount.integrity < 50 ? 'IMPAIRED' : 'FUNCTIONAL'} · ${conditionMultiplier(mount.integrity) * 100}% condition cadence${mount.weapon ? ` · ${(effectiveOutputs(systems).weaponRate * conditionMultiplier(mount.integrity) * voyageFireRate(state, mount) * (1 + (mount.level - 1) * 0.12) / WEAPONS[mount.weapon].reload).toFixed(2)} shots/s` : ''}`);
 		label(ui.mountInfo, ui.mountInfo.textContent + (state.coverageDegrees < 360 ? ` · ${state.coverageDegrees}° outward coverage` : ' · full firing arc'));
 		label(element('mount-specs'), `${ui.mountInfo.textContent} ${priorityCoverage(state, selected)}`.trim());
-		label(ui.mountInfo, mount.weapon ? `${WEAPONS[mount.weapon].name} · Level ${mount.level} · ${Math.round(WEAPONS[mount.weapon].range * (1 + (mount.level - 1) * 0.12))}m range${mount.integrity < 100 ? ` · ${Math.ceil(mount.integrity)}% integrity` : ''}` : 'Empty hardpoint · Choose a weapon below');
+		label(ui.mountInfo, mount.weapon ? `${WEAPONS[mount.weapon].name} · Level ${mount.level} · ${Math.round(WEAPONS[mount.weapon].range * (1 + (mount.level - 1) * 0.12))}m range${mount.integrity < 100 ? ` · ${Math.ceil(mount.integrity)}% integrity` : ''}` : state.status === 'fitting' ? 'Empty hardpoint · Choose a weapon below' : 'Empty hardpoint · Refit between passages');
 		ui.build.hidden = !!mount.weapon; ui.upgradeOptions.hidden = !mount.weapon;
 		label(ui.upgrade, mount.level >= 3 ? 'FULLY UPGRADED' : `UPGRADE TO LV ${mount.level + 1} · ${upgradeCost(mount)}`);
 		ui.upgrade.disabled = !active || state.status !== 'fitting' || mount.level >= 3 || state.salvage < upgradeCost(mount);
 		ui.upgrade.title = '+55% base damage, +12% range and firing speed per level';
 		label(ui.sell, `Salvage weapon · +${invested(mount)}`); ui.sell.disabled = !active || state.status !== 'fitting';
 		for (const control of buildButtons) { const kind = control.dataset['build']; if (kind === 'flak' || kind === 'rail' || kind === 'missile' || kind === 'beam') { control.disabled = !active || state.status !== 'fitting' || state.salvage < WEAPONS[kind].cost; control.title = WEAPONS[kind].description; const detail = control.querySelector('small'); if (detail) label(detail, !active ? 'Commands held' : state.salvage < WEAPONS[kind].cost ? `Needs ${WEAPONS[kind].cost} salvage` : WEAPONS[kind].description); } }
+		if (showMountActions) {
+			showMountActions = false;
+			const actions = mount.weapon ? ui.upgradeOptions : ui.build;
+			const first = actions.querySelector<HTMLButtonElement>('button:enabled');
+			const navigating = container.dataset['input'] === 'pad' || container.dataset['input'] === 'keyboard';
+			if (navigating && (!first || first === ui.sell)) mountButtons[selected]?.focus();
+			else {
+				if (navigating) first?.focus({ preventScroll: true });
+				actions.scrollIntoView({ block: 'nearest' });
+			}
+		}
 		for (const control of deployButtons) {
 			const kind = control.dataset['deploy']; if (kind !== 'interceptor' && kind !== 'guardian') continue;
 			const reason = !active ? 'Commands held' : craftCount(state) + ESCORTS[kind].count > 9 ? `Needs ${ESCORTS[kind].count} free slots` : escortFundsReason(state, ESCORTS[kind].cost);
@@ -666,16 +739,18 @@ const shutdown = await mountGame('game', async function (container) {
 		label(ui.escorts, `${craftCount(state)} / 9 CRAFT`);
 		const canvasHelp = `Tactical view. Click a friendly hull for orders or use Fleet to follow any ship. Click a numbered mount for fitting actions. Click an enemy for turret priority. Use tactical radar to allocate escort coverage. Left-drag, right-drag or touch-drag to orbit; wheel or pinch to zoom. Use the command panel for keyboard-accessible orders.`;
 		if (canvas.getAttribute('aria-label') !== canvasHelp) canvas.setAttribute('aria-label', canvasHelp);
-		label(ui.depart, 'Launch passage →');
-		ui.depart.setAttribute('aria-label', 'Launch scouted passage');
+		const armed = state.mounts.some(function (m) { return m.weapon; });
+		label(ui.depart, armed ? 'Launch passage →' : 'Fit a gun to launch');
+		ui.depart.setAttribute('aria-label', armed ? 'Launch scouted passage' : 'Fit a gun to launch');
 		label(button('restart-pause'), voyage ? 'Restart voyage' : 'Restart operation');
 		label(button('return-menu'), voyage && saveStatus === 'saved' ? 'Save & exit' : 'Main menu');
 		label(button('restart'), voyage ? 'Retry this chart →' : 'Build another convoy →');
 		label(button('choose-operation'), 'Main menu');
-		ui.depart.hidden = state.status !== 'fitting'; ui.depart.disabled = !active || !state.mounts.some(function (m) { return !!m.weapon; });
+		ui.depart.hidden = state.status !== 'fitting'; ui.depart.disabled = !active || !armed;
 		ui.depart.title = ui.depart.disabled ? 'Fit a turret before launch.' : 'Launch this scouted passage';
+		ui.pulse.classList.toggle('engaged', state.aegisRemaining > 0);
 		ui.pulse.disabled = !active || state.status !== 'running' || state.pulseCooldown > 0;
-		label(ui.pulseState, state.status === 'fitting' ? 'Depart first' : state.pulseCooldown > 0 ? `${Math.ceil(state.pulseCooldown)}s` : 'Ready');
+		label(ui.pulseState, state.aegisRemaining > 0 ? 'Active · ' + Math.ceil(state.aegisRemaining) + 's' : state.status === 'fitting' ? 'Depart first' : state.pulseCooldown > 0 ? `${Math.ceil(state.pulseCooldown)}s` : 'Ready');
 		label(ui.pulseInfo, !active ? 'Commands held' : state.status !== 'running' ? 'Depart first' : state.aegisRemaining > 0 ? `Aegis · ${Math.ceil(state.aegisRemaining)}s hull protection` : state.pulseCooldown > 0 ? `Cooldown · ${Math.ceil(state.pulseCooldown)}s` : 'Clear rounds · 5s hull protection');
 		const hullCrews = state.repairs['hull'] ?? 0;
 		ui.repair.disabled = !active || (hullCrews === 0 && (state.hull >= MAX_HULL || usedCrews >= REPAIR_CREWS));
@@ -717,28 +792,63 @@ const shutdown = await mountGame('game', async function (container) {
 		ui.result.scrollTop = 0;
 		button('restart').focus({ preventScroll: true });
 	};
+	const focusInspector = function () {
+		const controls = container.querySelectorAll<HTMLElement>('#quick-yard [aria-pressed=true], .inspector-content button:enabled, .inspector-content select:enabled');
+		const first = [...controls].find(function (node) { return node.getClientRects().length > 0; });
+		(first ?? button('close-inspector')).focus();
+	};
 	const controller = createControllerUI(container, {
 		battleOrder: function (command) {
-			if (!available() || state.status !== 'running') return;
+			if (!available()) return;
+			if (command === 'aegis' && state.status === 'fitting' && !radarOpen && !contextActions.isOpen()) { ui.depart.click(); return; }
+			if (state.status !== 'running') return;
 			if (command === 'aegis') ui.pulse.click();
 			else if (command === 'lock' && nextLock()) button('focus-lock').click();
 			else if (command === 'overdrive' && state.voyage) button('overdrive').click();
 		},
-		toggleDrawer: function () { if (!available() || radarOpen) return; if (inspector) closeInspector(); else { openInspector(lastInspector); button('close-inspector').focus(); } },
-		back: function () { if (paused) setPause(false); else if (chartOpen) setPause(true); else if (radarOpen) setRadar(false); else if (placement) cancelPlacement(); else if (contextActions.isOpen()) { contextActions.close(); focusCanvas(); } else if (inspector) closeInspector(); else stopCruise(); },
+		toggleDrawer: function () { if (!available() || radarOpen) return; if (inspector) closeInspector(); else { openInspector(lastInspector); focusInspector(); } },
+		back: function () {
+			if (collapseDetail() || cancelNewVoyage() || (available() && shipyard.cancelMove())) return;
+			if (paused) setPause(false);
+			else if (chartOpen) leaveChart();
+			else if (radarOpen) setRadar(false);
+			else if (placement) cancelPlacement();
+			else if (contextActions.isOpen()) { contextActions.close(); focusCanvas(); }
+			else if (inspector) closeInspector();
+			else stopCruise();
+		},
 		nextTab: function (direction) {
+			if (briefing) {
+				setMode(!voyageMode);
+				button(voyageMode && resumeState ? 'continue-voyage' : 'prepare').focus();
+				return;
+			}
 			if (!available() || radarOpen) return;
-			const tabs = [...container.querySelectorAll<HTMLButtonElement>('.edge-tabs button')].filter(function (node) { return !node.hidden; });
-			const index = tabs.findIndex(function (node) { return node.dataset['inspector'] === inspector; });
-			const target = tabs[(index + direction + tabs.length) % tabs.length];
-			const view = inspectorName(target?.dataset['inspector']);
-			if (view) { openInspector(view); button('close-inspector').focus(); }
+			const tabs = [...container.querySelectorAll<HTMLButtonElement>('.edge-tabs button:not([hidden])')];
+			const fitting = [...container.querySelectorAll<HTMLButtonElement>('.fit-tabs button:not([hidden])')];
+			const sections = state.status === 'fitting' ? [...fitting, ...tabs.filter(function (tab) { return tab.dataset['inspector'] !== 'mounts'; })] : tabs;
+			const index = sections.findIndex(function (node) {
+				return node.getAttribute('aria-pressed') === 'true' && (node.dataset['inspector'] !== undefined || inspector === 'mounts');
+			});
+			const start = index < 0 && direction < 0 ? 0 : index;
+			const target = sections[(start + direction + sections.length) % sections.length];
+			if (!target) return;
+			const view = inspectorName(target.dataset['inspector']);
+			openInspector(view ?? 'mounts');
+			if (!view) { target.click(); target.focus(); return; }
+			focusInspector();
 		},
 		pause: function () { setPause(!paused); },
 		cameraEnabled: function () { return available() && !radarOpen && !inspector && !contextActions.isOpen(); },
 		camera: function (horizontal, vertical, zoom, delta) { presentation.orbitCamera(horizontal, vertical, zoom, delta); },
 	}, abort.signal);
-	const passageEnded = function () { if (state.status === 'won' || state.status === 'lost') showResult(); else if (state.status === 'fitting') { if (state.voyage) { openChart(); return; } setRadar(false); cancelPlacement(); inspectedContact = undefined; openInspector('mounts'); const content = container.querySelector('.inspector-content'); if (content instanceof HTMLElement) content.scrollTop = 0; } };
+	const passageEnded = function () {
+		if (state.status === 'won' || state.status === 'lost') { showResult(); return; }
+		if (state.status !== 'fitting') return;
+		if (state.voyage) { openChart(); return; }
+		setRadar(false); cancelPlacement(); inspectedContact = undefined;
+		openInspector('mounts'); desk.show('Supplies');
+	};
 	const tick = function (now: number) {
 		if (disposed) return;
 		controller.poll();
@@ -755,7 +865,7 @@ const shutdown = await mountGame('game', async function (container) {
 		const ended = running && state.status !== 'running';
 		if (ended) passageEnded();
 		if (contextAvailable) {
-			const stacked = canvas.clientWidth <= 600 && canvas.clientHeight > 500;
+			const stacked = canvas.clientWidth <= 500 || (canvas.clientWidth <= 700 && canvas.clientHeight > 500);
 			let offsetX = inspector && !stacked ? (canvas.clientWidth >= 650 ? 180 : 130) : 0;
 			if (state.status === 'fitting' && inspector && !stacked) {
 				const fieldWidth = element('inspector').getBoundingClientRect().left - canvas.getBoundingClientRect().left;
@@ -764,7 +874,13 @@ const shutdown = await mountGame('game', async function (container) {
 			presentation.render(state, selected, reducedMotion.matches || preferences.reducedMotion, !radarOpen && !briefing && !paused && !chartOpen && (state.status === 'fitting' || state.status === 'running'), placement, inspector && stacked ? canvas.clientHeight * 0.18 : 0, offsetX, shipyard.selected(), briefing);
 		}
 		syncAudio(); hud(); radar.update();
-		if (ended && !chartOpen && state.status === 'fitting') (ui.depart.disabled ? button('close-inspector') : ui.depart).focus({ preventScroll: true });
+		if (restoreFocus) {
+			if (restoreFocus.getClientRects().length) restoreFocus.focus({ preventScroll: true });
+			restoreFocus = undefined;
+		}
+		if (ended && !chartOpen && state.status === 'fitting') {
+			container.querySelector<HTMLButtonElement>('.fit-tabs [aria-pressed=true]')?.focus();
+		}
 		frame = requestAnimationFrame(tick);
 	};
 	frame = requestAnimationFrame(tick);

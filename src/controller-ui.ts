@@ -42,42 +42,111 @@ export const createButtonEdges = function () {
 	};
 };
 
-export const createControllerUI = function (root: HTMLElement, commands: ControllerCommands, signal: AbortSignal) {
-	const pads = new Map<number, { edges: ReturnType<typeof createButtonEdges>; camera: ReturnType<typeof createCameraInput> }>();
-	let focused = document.hasFocus();
-	let lastPoll: number | undefined;
-	const reset = function () { pads.clear(); lastPoll = undefined; };
-	window.addEventListener('blur', function () { focused = false; reset(); }, { signal });
-	window.addEventListener('focus', function () { focused = true; reset(); }, { signal });
-	document.addEventListener('visibilitychange', reset, { signal });
-	signal.addEventListener('abort', reset, { once: true });
-	const visible = function (node: HTMLElement) {
-		return !node.closest('[hidden], [inert]') && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+type Direction = 'up' | 'down' | 'left' | 'right';
+type Bounds = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+
+/** Prefer the next control in the same row or column, even across gutters. */
+export const neighborIndex = function (origin: Bounds, candidates: readonly Bounds[], direction: Direction) {
+	const vertical = direction === 'up' || direction === 'down';
+	const forward = direction === 'right' || direction === 'down';
+	const start = vertical ? 'top' : 'left';
+	const end = vertical ? 'bottom' : 'right';
+	const near = vertical ? 'left' : 'top';
+	const far = vertical ? 'right' : 'bottom';
+	let best = Infinity;
+	let index = -1;
+	candidates.forEach(function (rect, i) {
+		const gap = forward ? rect[start] - origin[end] : origin[start] - rect[end];
+		// Adjacent buttons sometimes share a border.
+		if (gap < -2) return;
+		const offset = Math.max(0, rect[near] - origin[far], origin[near] - rect[far]);
+		// At a row end, do not jump diagonally into a different set of choices.
+		if (!vertical && offset > 0) return;
+		const drift = Math.abs(rect[near] + rect[far] - origin[near] - origin[far]) / 2;
+		const score = gap + offset * 3 + drift * 0.25;
+		if (score < best) { best = score; index = i; }
+	});
+	return index;
+};
+
+const readDirection = function (buttons: readonly GamepadButton[], axes: readonly number[], threshold: number): Direction | undefined {
+	if (buttons[12]?.pressed) return 'up';
+	if (buttons[13]?.pressed) return 'down';
+	if (buttons[14]?.pressed) return 'left';
+	if (buttons[15]?.pressed) return 'right';
+	const x = finiteAxis(axes[0]); const y = finiteAxis(axes[1]);
+	if (Math.max(Math.abs(x), Math.abs(y)) < threshold) return;
+	if (Math.abs(x) > Math.abs(y)) return x > 0 ? 'right' : 'left';
+	return y > 0 ? 'down' : 'up';
+};
+
+/** Held directions repeat, while actions always require a new press. */
+export const createNavigationInput = function () {
+	let armed = false;
+	let held: Direction | undefined;
+	let repeatAt = 0;
+	return function (buttons: readonly GamepadButton[], axes: readonly number[], now: number) {
+		const direction = readDirection(buttons, axes, held ? 0.38 : 0.58);
+		if (!direction) { armed = true; held = undefined; return; }
+		if (!armed || (direction === held && now < repeatAt)) return;
+		repeatAt = now + (direction === held ? 115 : 380);
+		held = direction;
+		return direction;
 	};
-	const scope = function () {
-		return [...root.querySelectorAll<HTMLElement>('.overlay, #radar, #inspector')].find(function (node) {
-			return visible(node) && (node.classList.contains('overlay') || node.id === 'radar');
-		}) ?? [...root.querySelectorAll<HTMLElement>('#inspector')].find(visible) ?? root;
-	};
+};
+
+const visible = function (node: HTMLElement) {
+	return !node.closest('[hidden], [inert]') && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+};
+
+const reveal = function (node: HTMLElement) {
+	node.focus({ preventScroll: true });
+	node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+};
+
+const scrollPanels = '.overlay, #radar, #context-actions, .inspector-content';
+const offscreen = function (node: HTMLElement) {
+	const bounds = node.getBoundingClientRect();
+	const panel = node.closest(scrollPanels + ', .edge-tabs')?.getBoundingClientRect();
+	return panel && (bounds.bottom <= panel.top || bounds.top >= panel.bottom || bounds.right <= panel.left || bounds.left >= panel.right);
+};
+
+const createNavigation = function (root: HTMLElement, signal: AbortSignal) {
 	const controls = function () {
-		const panel = scope();
-		const items = [...panel.querySelectorAll<HTMLElement>('button, select, input[type="range"], summary, a[href]')];
-		// The passage action stays beside the open ship drawer.
-		if (panel.id === 'inspector') items.push(...root.querySelectorAll<HTMLElement>('#depart, #show-chart, #cruise'));
-		return items.filter(function (node) {
-			return !(node instanceof HTMLButtonElement || node instanceof HTMLSelectElement || node instanceof HTMLInputElement ? node.disabled : false) && visible(node);
-		});
+		const panel = [...root.querySelectorAll<HTMLElement>('.overlay, #radar, #context-actions')].find(visible) ?? root;
+		return [...panel.querySelectorAll<HTMLElement>('button:enabled, select:enabled, input[type="range"]:enabled, summary, a[href]')].filter(visible);
 	};
-	const move = function (direction: -1 | 1) {
+	const initial = function (items: HTMLElement[]) {
+		for (const selector of ['#continue-voyage', '#prepare', '.branch.plotted', '.branch', '.fit-tabs [aria-pressed=true]', '#mounts [aria-pressed=true]', '.inspector-content button', '#close-inspector', '#cycle-target', '#open-radar']) {
+			const item = items.find(function (node) { return node.matches(selector); });
+			if (item) return item;
+		}
+		return items[0];
+	};
+	// The HUD can replace or disable a focused purchase as soon as it completes.
+	// Recover onto the selected mount instead of another spending action.
+	let hadFocus = false;
+	root.addEventListener('focusin', function () { hadFocus = true; }, { signal });
+	const recover = function () {
+		const mode = root.dataset['input'];
+		if (mode !== 'pad' && mode !== 'keyboard') return;
+		const active = document.activeElement;
+		const enteringInspector = mode === 'pad' && active instanceof HTMLCanvasElement && root.dataset['inspectorOpen'] === 'true' && !active.classList.contains('placing-field');
+		if (!enteringInspector && (active !== document.body || !hadFocus)) return;
+		const items = controls();
+		const mount = items.find(function (node) { return node.matches('#mounts [aria-pressed=true]'); });
+		const target = enteringInspector ? initial(items) : mount ?? initial(items);
+		hadFocus = false;
+		if (target) reveal(target);
+	};
+	const step = function () {
 		const items = controls();
 		const index = items.findIndex(function (node) { return node === document.activeElement; });
-		const next = index < 0 ? direction === 1 ? 0 : items.length - 1 : (index + direction + items.length) % items.length;
-		items[next]?.focus();
+		const next = items[(index + 1) % items.length];
+		if (next) reveal(next);
 	};
-	const adjust = function (direction: -1 | 1) {
-		const node = document.activeElement;
-		if (!(node instanceof HTMLElement) || !controls().includes(node)) return;
-		if (node instanceof HTMLInputElement && node.type === 'range') {
+	const adjust = function (node: HTMLInputElement | HTMLSelectElement, direction: -1 | 1) {
+		if (node instanceof HTMLInputElement) {
 			const previous = node.value;
 			if (node.step === 'any') {
 				const min = node.min === '' ? 0 : Number(node.min); const max = node.max === '' ? 100 : Number(node.max);
@@ -86,7 +155,6 @@ export const createControllerUI = function (root: HTMLElement, commands: Control
 			if (node.value !== previous) { node.dispatchEvent(new Event('input', { bubbles: true })); node.dispatchEvent(new Event('change', { bubbles: true })); }
 			return;
 		}
-		if (!(node instanceof HTMLSelectElement)) return;
 		const choices = [...node.options].filter(function (option) {
 			return !option.disabled && !(option.parentElement instanceof HTMLOptGroupElement && option.parentElement.disabled);
 		});
@@ -96,26 +164,92 @@ export const createControllerUI = function (root: HTMLElement, commands: Control
 		node.value = next.value;
 		node.dispatchEvent(new Event('change', { bubbles: true }));
 	};
+	const move = function (direction: Direction) {
+		const items = controls();
+		const node = document.activeElement;
+		if (!(node instanceof HTMLElement) || !items.includes(node)) {
+			const first = initial(items);
+			if (first) reveal(first);
+			return;
+		}
+		if ((direction === 'left' || direction === 'right') && (node instanceof HTMLInputElement || node instanceof HTMLSelectElement)) {
+			adjust(node, direction === 'left' ? -1 : 1);
+			return;
+		}
+		// Scrolled-out rows can overlap the fixed toolbar in screen space.
+		// Exhaust rows in the current list before leaving it vertically.
+		const origin = node.getBoundingClientRect();
+		const neighbor = function (list: HTMLElement[]) {
+			return list[neighborIndex(origin, list.map(function (item) { return item.getBoundingClientRect(); }), direction)];
+		};
+		const list = node.closest('.inspector-content, .edge-tabs');
+		const local = list && (direction === 'up' || direction === 'down') ? neighbor(items.filter(function (item) { return list.contains(item); })) : undefined;
+		const panel = list ?? node.closest(scrollPanels);
+		const target = local ?? neighbor(items.filter(function (item) { return panel?.contains(item) || !offscreen(item); }));
+		if (target) reveal(target);
+	};
 	const activate = function () {
 		const node = document.activeElement;
-		if (node instanceof HTMLSelectElement) { adjust(1); return; }
-		if (node instanceof HTMLElement && controls().includes(node)) node.click();
-		else move(1);
+		const items = controls();
+		if (!(node instanceof HTMLElement) || !items.includes(node)) {
+			const first = initial(items);
+			if (first) reveal(first);
+		} else if (offscreen(node)) reveal(node);
+		else if (node instanceof HTMLSelectElement) adjust(node, 1);
+		else node.click();
 	};
+	const scroll = function (amount: number) {
+		const panels = [...root.querySelectorAll<HTMLElement>(scrollPanels)];
+		const panel = panels.find(visible);
+		if (panel) panel.scrollTop += amount * Math.max(500, panel.clientHeight);
+	};
+	const input = function (mode: 'keyboard' | 'mouse' | 'pad' | 'touch') {
+		if (root.dataset['input'] !== mode) root.dataset['input'] = mode;
+	};
+	const pointer = function (event: PointerEvent) { input(event.pointerType === 'touch' ? 'touch' : 'mouse'); };
+	root.addEventListener('pointerdown', pointer, { signal });
+	root.addEventListener('pointermove', pointer, { signal });
+	window.addEventListener('keydown', function (event) {
+		if (event.ctrlKey || event.metaKey || event.altKey) return;
+		input('keyboard');
+		if (event.defaultPrevented || event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
+		if (event.target instanceof HTMLCanvasElement && event.target.classList.contains('placing-field')) return;
+		const direction = event.key === 'ArrowDown' ? 'down' : event.key === 'ArrowUp' ? 'up'
+			: event.key === 'ArrowRight' ? 'right' : event.key === 'ArrowLeft' ? 'left' : undefined;
+		if (direction) { event.preventDefault(); move(direction); }
+	}, { signal });
+	return { move, activate, step, scroll, input, recover };
+};
+
+export const createControllerUI = function (root: HTMLElement, commands: ControllerCommands, signal: AbortSignal) {
+	const createPad = function () { return { edges: createButtonEdges(), camera: createCameraInput(), navigate: createNavigationInput(), scrolling: false }; };
+	const pads = new Map<number, ReturnType<typeof createPad>>();
+	let focused = document.hasFocus();
+	let lastPoll: number | undefined;
+	const reset = function () { pads.clear(); lastPoll = undefined; };
+	window.addEventListener('blur', function () { focused = false; reset(); }, { signal });
+	window.addEventListener('focus', function () { focused = true; reset(); }, { signal });
+	document.addEventListener('visibilitychange', reset, { signal });
+	signal.addEventListener('abort', reset, { once: true });
+	const navigation = createNavigation(root, signal);
 	return {
 		poll: function (deltaSeconds?: number) {
 			const now = performance.now();
 			const elapsed = deltaSeconds ?? (lastPoll === undefined ? 0 : (now - lastPoll) / 1000); lastPoll = now;
 			const dt = Number.isFinite(elapsed) ? Math.max(0, Math.min(0.05, elapsed)) : 0;
-			if (signal.aborted || !focused || document.hidden || typeof navigator.getGamepads !== 'function') return;
+			if (signal.aborted || !focused || document.hidden) return;
+			navigation.recover();
+			if (typeof navigator.getGamepads !== 'function') return;
 			const connected = new Set<number>();
 			let cameraMoved = false;
 			for (const pad of navigator.getGamepads()) {
 				if (!pad?.connected || pad.mapping !== 'standard') continue;
 				connected.add(pad.index);
 				let input = pads.get(pad.index);
-				if (!input) { input = { edges: createButtonEdges(), camera: createCameraInput() }; pads.set(pad.index, input); }
+				if (!input) { input = createPad(); pads.set(pad.index, input); }
 				const pressed = input.edges.read(pad.buttons.map(function (button) { return button.pressed; }));
+				const direction = input.navigate(pad.buttons, pad.axes, now);
+				if (direction || pressed.length) navigation.input('pad');
 				// One command per poll avoids a simultaneous close and activation leaking into battle.
 				if (pressed.includes(9)) commands.pause();
 				else if (pressed.includes(1)) commands.back();
@@ -125,15 +259,19 @@ export const createControllerUI = function (root: HTMLElement, commands: Control
 				else if (pressed.includes(3)) commands.toggleDrawer();
 				else if (pressed.includes(4)) commands.nextTab(-1);
 				else if (pressed.includes(5)) commands.nextTab(1);
-				else if (pressed.includes(12)) move(-1);
-				else if (pressed.includes(13)) move(1);
-				else if (pressed.includes(14)) adjust(-1);
-				else if (pressed.includes(15)) adjust(1);
-				else if (pressed.includes(0)) activate();
+				else if (pressed.includes(8)) navigation.step();
+				else if (pressed.includes(0)) navigation.activate();
+				else if (direction) navigation.move(direction);
 				// Re-evaluate after buttons: opening a modal must suppress analog
 				// movement in the same frame, and closing it requires neutral again.
-				const camera = input.camera.read(pad.axes, pad.buttons[6]?.value ?? 0, pad.buttons[7]?.value ?? 0, commands.cameraEnabled?.() ?? false);
+				const cameraEnabled = commands.cameraEnabled?.() ?? false;
+				const camera = input.camera.read(pad.axes, pad.buttons[6]?.value ?? 0, pad.buttons[7]?.value ?? 0, cameraEnabled);
+				const scroll = finiteAxis(pad.axes[3]);
+				if (cameraEnabled) input.scrolling = false;
+				else if (Math.abs(scroll) < 0.25) input.scrolling = true;
+				else if (input.scrolling) { navigation.input('pad'); navigation.scroll(scroll * dt); }
 				if (!cameraMoved && (camera.horizontal !== 0 || camera.vertical !== 0 || camera.zoom !== 0)) {
+					navigation.input('pad');
 					commands.camera?.(camera.horizontal, camera.vertical, camera.zoom, dt); cameraMoved = true;
 				}
 			}

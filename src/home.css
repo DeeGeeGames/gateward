@@ -1,0 +1,126 @@
+/* Keep the gate, planet and convoy unobstructed beside the mission orders. */
+#brief {
+	--brief-width:clamp(415px,38vw,640px);
+	--brief-inset:max(env(safe-area-inset-left),6vw);
+	--brief-gap:clamp(14px,2.2dvh,28px);
+	--brief-ink:#06131c;
+	--brief-line:#58758580;
+	--brief-note:#b3c9d2;
+	--brief-size:clamp(14px,1.15vw,21px);
+	--brief-bottom:calc(48px + env(safe-area-inset-bottom));
+	padding:0;
+	backdrop-filter:none;
+	justify-content:flex-start;
+	background:linear-gradient(90deg,#030d16fa,var(--brief-ink) var(--brief-inset),#06131cd9 calc(var(--brief-width) + var(--brief-inset) - 6vw),transparent calc(var(--brief-width) + var(--brief-inset) + 14vw));
+	scroll-padding-block:12px var(--brief-bottom);
+}
+
+.home {
+	width:var(--brief-width);
+	min-width:0;
+	margin:auto 0 auto var(--brief-inset);
+	padding:max(var(--brief-gap),env(safe-area-inset-top)) 0 var(--brief-bottom);
+	font-size:var(--brief-size);
+	color:#f1f6f5;
+}
+.fleet-mark { display:flex; align-items:center; gap:1em; color:var(--gold); font:clamp(10px,.86vw,16px) monospace; letter-spacing:.18em; }
+.fleet-mark svg { width:2.7em; height:auto; }
+.fleet-mark i { display:inline-block; width:3em; height:1px; background:currentColor; margin:0 .55em; vertical-align:middle; }
+.home h1 { margin:1vw 0 var(--brief-gap); color:#f5f5eb; }
+.home h1 svg { display:block; width:100%; }
+.home h2 { font-size:1.88em; line-height:1.08; letter-spacing:-.035em; margin:0; }
+.home p { text-wrap:pretty; color:#daeaed; line-height:1.45; margin:.55em 0 0; }
+.home p.note { font-size:.9em; color:var(--brief-note); line-height:1.42; }
+.home p:empty { display:none; }
+.home button { font-size:1em; min-height:max(44px,3em); }
+.modes { display:flex; gap:1.6em; margin-bottom:var(--brief-gap); border-bottom:1px solid var(--brief-line); }
+.modes button { color:#adc5cc; font-weight:bold; padding:.65em .15em; background:transparent; border:none; border-bottom:3px solid transparent; margin-bottom:-1px; border-radius:0; }
+.modes button[aria-pressed=true],.modes button:hover:enabled { background:transparent; color:var(--mint); border-color:currentColor; }
+#continue-voyage:not([hidden]) + .difficulty-row { padding-top:var(--brief-gap); border-top:1px solid var(--brief-line); }
+.difficulty-row,.fleet-label { display:flex; gap:1em; align-items:center; justify-content:space-between; margin-top:var(--brief-gap); }
+.difficulty-row>span,.fleet-label { color:#dcebee; font:bold .8em monospace; letter-spacing:.12em; text-transform:uppercase; }
+#unspent { color:var(--gold); letter-spacing:0; font-weight:400; }
+.setup-choices { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:7px; }
+#difficulty-choices { flex:1; max-width:67%; }
+#fleet-choices { margin-top:.5em; }
+#fleet-choices button { white-space:pre-line; }
+.setup-choices button {
+	position:relative;
+	padding:.6em .38em;
+	color:#c9dce0;
+	background:#0d202bf0;
+	border:1px solid var(--brief-line);
+	font-size:.95em;
+	line-height:1.22;
+	text-wrap:balance;
+}
+.setup-choices button:hover:enabled { background:#1e3943; border-color:var(--mint); }
+.setup-choices button[aria-pressed=true] { background:#1b3d40; border-color:var(--mint); color:#d0ffeb; }
+.setup-choices button[aria-pressed=true]::after { content:""; position:absolute; inset:0 0 auto auto; border:5px solid transparent; border-top-color:var(--mint); border-right-color:var(--mint); }
+#operation-cards { margin-top:.8em; }
+#operation-cards button { display:flex; flex-direction:column; align-items:center; gap:.4em; padding:.85em .25em; text-align:center; }
+#operation-cards span { color:var(--gold); font:.78em monospace; text-transform:uppercase; }
+#operation-cards b { font-size:1.08em; font-weight:bold; margin:auto 0; }
+#operation-cards small { color:var(--brief-note); font-size:.9em; }
+#operation-description { min-height:2.9em; }
+.home #prepare,.home #continue-voyage { width:100%; min-height:max(50px,3.2em); font-size:1.08em; margin-top:var(--brief-gap); font-weight:bold; }
+.home button.primary { background:var(--mint); color:#09252a; border-color:#daf8ed; letter-spacing:.03em; }
+.home button.primary:hover:enabled { background:#d6f7e9; }
+#replace-warning { color:var(--gold); }
+.home .command-guide { margin:4px 0 0; font-size:.92em; }
+.home .command-guide summary { color:#bcd5da; }
+.home .command-guide p { color:var(--brief-note); }
+@media (max-height:760px), (max-width:980px) {
+	#brief { --brief-inset:max(env(safe-area-inset-left),4vw); --brief-gap:12px; }
+	.home h1 { max-width:385px; }
+	.home h2 { font-size:1.65em; }
+}
+@media (max-width:680px) and (orientation:portrait) {
+	#brief {
+		--brief-width:min(90vw,460px);
+		--brief-inset:auto;
+		--hero:clamp(24px,100dvh - 535px,36dvh);
+		background:linear-gradient(0deg,var(--brief-ink) calc(100% - var(--hero) - 95px),transparent calc(100% - var(--hero) + 130px)) local;
+	}
+	.home { margin:var(--hero) auto auto; padding-top:0; }
+	.home h1 { max-width:345px; }
+	.fleet-mark { font-size:9px; }
+}
+@media (max-width:680px) {
+	#brief { --brief-gap:10px; }
+	.home p.note { font-size:13px; }
+	.setup-choices { gap:5px; }
+	.setup-choices button { font-size:clamp(12px,3.25vw,14px); padding:.55em .15em; }
+	#operation-cards span { letter-spacing:0; }
+	#operation-cards b { font-size:1em; }
+	#operation-description { min-height:0; }
+}
+@media (max-height:540px) and (orientation:landscape) {
+	#brief { --brief-width:clamp(345px,51vw,460px); --brief-gap:10px; }
+	.fleet-mark { display:none; }
+	.home h1 { max-width:260px; margin-top:0; }
+}
+@media (max-height:540px) and (min-width:550px) and (orientation:landscape) {
+	#brief { background:#04111cce; }
+	.home {
+		width:min(920px,calc(100% - var(--left) - var(--right)));
+		margin:auto;
+		display:grid;
+		grid-template-columns:repeat(2,minmax(0,1fr));
+		grid-template-rows:auto auto 1fr;
+		column-gap:4vw;
+	}
+	.home h2 { font-size:1.4em; }
+	.fleet-setup { grid-column:2; grid-row:1/4; }
+	.fleet-label { margin-top:0; }
+	#fleet-choices { grid-template-columns:1fr 1fr; grid-auto-flow:row; }
+	#fleet-choices button { white-space:normal; }
+	#difficulty-choices { max-width:none; }
+	.modes { gap:1em; }
+}
+@media (max-width:375px) {
+	.home { width:92vw; }
+	.fleet-mark { letter-spacing:.12em; }
+	#fleet-choices { grid-template-columns:1fr 1fr; grid-auto-flow:row; }
+	#operation-cards button { padding-inline:2px; }
+}
