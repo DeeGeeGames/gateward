@@ -55,19 +55,28 @@ export type SaveStatus = 'saved' | 'unavailable' | 'conflict';
 // title is the explicit point at which a tab can adopt a different voyage.
 export const createCheckpointSlot = function (storage: () => SlotStorage = function () { return localStorage; }) {
 	let revision: string | null | undefined;
+	let unreadable = false;
 	const read = function () {
+		unreadable = false;
 		try {
 			revision = storage().getItem(CHECKPOINT_KEY);
-			return revision ? restoreVoyage(revision) : undefined;
+			if (revision === null) return undefined;
+			const state = restoreVoyage(revision);
+			unreadable = !state;
+			return state;
 		} catch { revision = undefined; return undefined; }
 	};
 	const save = function (state: State): SaveStatus {
 		try {
 			const raw = serializeVoyage(state);
-			if (!raw || revision === undefined) return 'unavailable';
+			if (!raw || revision === undefined || unreadable) return 'unavailable';
 			const slot = storage();
 			if (slot.getItem(CHECKPOINT_KEY) !== revision) return 'conflict';
-			if (raw !== revision) slot.setItem(CHECKPOINT_KEY, raw);
+			if (raw !== revision) {
+				// Never trade the last good checkpoint for one Continue cannot load.
+				if (!restoreVoyage(raw)) return 'unavailable';
+				slot.setItem(CHECKPOINT_KEY, raw);
+			}
 			revision = raw;
 			return 'saved';
 		} catch { return 'unavailable'; }
@@ -75,12 +84,17 @@ export const createCheckpointSlot = function (storage: () => SlotStorage = funct
 	const clear = function () {
 		try {
 			const slot = storage();
-			if (!revision || slot.getItem(CHECKPOINT_KEY) !== revision) return;
+			if (!revision || unreadable || slot.getItem(CHECKPOINT_KEY) !== revision) return false;
 			slot.removeItem(CHECKPOINT_KEY);
 			revision = null;
-		} catch { /* Storage access can be revoked after a successful save. */ }
+			return true;
+		} catch { return false; }
 	};
-	return { read, save, clear };
+	return {
+		read, save, clear,
+		unreadable: function () { return unreadable; },
+		confirmReplacement: function () { unreadable = false; },
+	};
 };
 
 interface RecordBook { wins: number; intact: number; best: number; veteran: number; furthest: number }
@@ -111,7 +125,8 @@ export const archiveVoyage = function (state: State) {
 	}
 	try {
 		localStorage.setItem(ARCHIVE, JSON.stringify(book));
-	} catch { /* A blocked storage origin can still play a full voyage. */ }
+		return true;
+	} catch { return false; }
 };
 
 export const voyageRecord = function () {

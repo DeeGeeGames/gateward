@@ -9,13 +9,13 @@ import { FORMATION, FORMATION_RADII, FORMATION_SLOTS, HULLS, type Formation } fr
 import { COMBAT_EFFECT_LIMIT, createCombatVisual } from './combat-feedback';
 import { bomberCue, placeBomberCue } from './bomber-cue';
 import { updateCraftTurrets } from './craft-3d';
-import { ACESFilmicToneMapping, AdditiveBlending, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, Group, HemisphereLight, IcosahedronGeometry, InstancedMesh, Line, LineBasicMaterial, LineDashedMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshStandardMaterial, MOUSE, Object3D, PCFShadowMap, PlaneGeometry, Raycaster, RingGeometry, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, AdditiveBlending, BufferAttribute, BufferGeometry, CircleGeometry, Color, DirectionalLight, DoubleSide, Group, HemisphereLight, IcosahedronGeometry, InstancedMesh, Line, LineBasicMaterial, LineDashedMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshStandardMaterial, MOUSE, Object3D, PCFShadowMap, PlaneGeometry, Raycaster, RingGeometry, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { createEnemy, createEscort, createTurret, disposeObject, type TurretVisual } from './actors-3d';
 import { DECK_HEIGHT, edgeIndicator, FLIGHT_HEIGHT, mountHeight, offsetView, pickEnemy, pickMount, resizeView, toScreen, toWorld, TURRET_HEIGHT, stackedTitle, viewFor, type View } from './projection';
 import { beaconFor, CRUISE_SPEED, journeyFor } from './journey';
-import { createConvoyState, coverageFor, ESCORTS, interdictionReason, operationFor, passagesFor, type Enemy, type Point, type State } from './simulation';
+import { createConvoyState, coverageFor, ESCORTS, interdictionReason, operationFor, passagesFor, type Enemy, type Mount, type Point, type State } from './simulation';
 import { SHIELD_CENTER, SHIELD_RADII } from './ship-config';
 import { createTrajectory, projectileHeight, type Trajectory } from './projectiles-3d';
 import { shieldAppearance } from './shield-view';
@@ -30,8 +30,9 @@ import { createFleetCamera } from './fleet-camera';
 
 type PickTarget = { kind: 'mount'; index: number } | { kind: 'enemy'; id: number } | { kind: 'fleet'; id: FleetFocus };
 export interface PickResult { mount: number; enemy: Enemy | undefined; world: Point | undefined; slot?: Formation; fleet?: FleetFocus }
+interface ScoutView { height: number | undefined; formation: readonly Mount[] | undefined }
 export interface Presentation {
-	render: (state: State, selected: number, reducedMotion: boolean, controlsEnabled: boolean, placement?: Point, screenOffsetY?: number, screenOffsetX?: number, selectedSlot?: Formation, cinematic?: boolean) => void;
+	render: (state: State, selected: number, reducedMotion: boolean, controlsEnabled: boolean, placement?: Point, screenOffsetY?: number, screenOffsetX?: number, selectedSlot?: Formation, cinematic?: boolean, scout?: ScoutView) => void;
 	orbitCamera: (horizontal: number, vertical: number, zoom: number, deltaSeconds: number) => void;
 	pick: (point: Point, state: State) => PickResult;
 	placementPoint: (point: Point) => Point | undefined;
@@ -87,7 +88,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 	overlay.setAttribute('aria-hidden', 'true');
 	const ctx = overlay.getContext('2d');
 	if (!ctx) { controls.dispose(); renderer.dispose(); throw new Error('Tactical labels unavailable'); }
-	canvas.parentElement?.append(overlay);
+	canvas.after(overlay);
 	let disposed = false;
 	let labelsDirty = true;
 	let mountVisibility: readonly boolean[] = [];
@@ -101,7 +102,21 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 	const escortModels = new Map<number, Group>();
 	const trajectories = new Map<number, Trajectory>();
 	const abort = new AbortController();
-	canvas.addEventListener('webglcontextlost', function (event) { event.preventDefault(); }, { signal: abort.signal });
+	const releaseGraphics = function () {
+		for (const root of [scene, gate.scene, deepSpace.scene]) {
+			root.traverse(function (object) {
+				if (object instanceof DirectionalLight) object.shadow.dispose();
+				if (object instanceof InstancedMesh) object.dispose();
+			});
+			disposeObject(root);
+		}
+	};
+	canvas.addEventListener('webglcontextlost', function (event) {
+		event.preventDefault();
+		// Detach Three's old buffer disposal listeners before it initializes a
+		// fresh context. Keep the scene objects so the next render reuploads them.
+		releaseGraphics();
+	}, { signal: abort.signal });
 	const cleanup = function () {
 		if (disposed) return;
 		disposed = true;
@@ -110,11 +125,9 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 		controls.dispose();
 		trajectories.clear();
 		belts.dispose();
-		gate.scene.traverse(function (object) { if (object instanceof InstancedMesh) object.dispose(); });
-		disposeObject(gate.scene); gate.scene.clear();
-		scene.traverse(function (object) { if (object instanceof DirectionalLight) object.shadow.dispose(); if (object instanceof InstancedMesh) object.dispose(); });
-		disposeObject(deepSpace.scene); deepSpace.scene.clear();
-		disposeObject(scene);
+		releaseGraphics();
+		gate.scene.clear();
+		deepSpace.scene.clear();
 		scene.clear();
 		renderer.dispose();
 		renderer.forceContextLoss();
@@ -212,6 +225,11 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 	const energyShield = new Mesh(new SphereGeometry(1, 40, 24), new MeshBasicMaterial({ color: '#75bfe8', transparent: true, opacity: 0.012, depthWrite: false, blending: AdditiveBlending }));
 	energyShield.scale.copy(shield.scale).multiplyScalar(1.015); energyShield.position.copy(shield.position); energyShield.visible = false; carrier.add(energyShield);
 	const range = new Line(new BufferGeometry(), new LineBasicMaterial({ color: '#77dec8', transparent: true, opacity: 0.22, depthWrite: false })); carrier.add(range);
+	const sector = new Mesh(new CircleGeometry(), new MeshBasicMaterial({
+		color: '#38e8c3', transparent: true, opacity: 0.2, depthWrite: false, side: DoubleSide,
+	}));
+	sector.rotation.x = Math.PI / 2;
+	range.add(sector);
 	let coverageSignature = '';
 	const field = circle('#d7bf89', INTERDICTION_CONFIG.radius, 0.85, 2); field.visible = false; scene.add(field);
 	const buoy = new Mesh(new IcosahedronGeometry(8, 0), new MeshBasicMaterial({ color: '#d7bf89' })); buoy.visible = false; scene.add(buoy);
@@ -312,7 +330,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 		ctx.lineWidth = 3; ctx.strokeStyle = '#081219d9'; ctx.strokeText(value, point.x, point.y);
 		ctx.fillText(value, point.x, point.y);
 	};
-	const drawLabels = function (state: State, selected: number, selectedSlot?: Formation) {
+	const drawLabels = function (state: State, selected: number, selectedSlot?: Formation, formationMounts?: readonly Mount[]) {
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, view.width, view.height);
 		const fitting = state.status === 'fitting';
 		const closeUp = view.scale >= 0.35;
@@ -338,7 +356,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 		for (const platform of state.convoy?.platforms ?? []) {
 			if (platform.hp <= 0) continue;
 			const at = toScreen(worldPoint(state, FORMATION_SLOTS[platform.slot]), view, DECK_HEIGHT + 95);
-			if (compact) at.y -= 6;
+			if (compact) at.y += fitting ? 23 : -6;
 			text(compact || !fitting ? `P${platform.id + 1}` : `P${platform.id + 1} / ${HULLS[platform.hull].name.toUpperCase()}`, at, state.mounts[selected]?.platform === platform.id ? '#ebd49b' : '#b4c8d4', 10);
 			if (state.status === 'running' || platform.hp < HULLS[platform.hull].hp) {
 				const health = platform.hp / HULLS[platform.hull].hp;
@@ -347,7 +365,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			}
 		}
 		const scouted = state.status === 'fitting' && state.convoy ? passagesFor(state)[state.wave] : undefined;
-		if (scouted) drawScoutPositions(ctx, scouted, state, view);
+		if (scouted) drawScoutPositions(ctx, scouted, state, view, formationMounts ?? state.mounts.slice(selected, selected + 1));
 		const cuePositions: Point[] = [];
 		const cues: { text: string; progress: number; color: string; point: Point; anchor: Point }[] = [];
 		for (const enemy of state.enemies) {
@@ -403,7 +421,8 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 	};
 
 	return {
-		render: function (state, selected, reducedMotion, controlsEnabled, placement, screenOffsetY = 0, screenOffsetX = 0, selectedSlot, cinematic = false) {
+		render: function (state, selected, reducedMotion, controlsEnabled, placement, screenOffsetY = 0, screenOffsetX = 0, selectedSlot, cinematic = false, scout) {
+			const scoutHeight = scout?.height;
 			if (disposed) return;
 			resize(); if (view.width <= 0 || view.height <= 0) return;
 			if (cinematic !== cinematicView) {
@@ -428,13 +447,15 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			const usingScoutZoom = fittingView && view.camera.zoom === scoutZoom;
 			if (!cinematic && view.width <= 600 && view.height > 500) screenOffsetX = Math.max(screenOffsetX, 22);
 			if (fitting) {
-				if (view.height <= 500) screenOffsetY -= 48;
+				if (view.height <= 500 && !scoutHeight) screenOffsetY -= 48;
 				const passage = passagesFor(state)[state.wave];
-				const flank = passage?.threats.reduce(function (furthest, threat) { return Math.max(furthest, Math.abs(threat.y)); }, 1) ?? 1;
+				const flank = passage?.threats.reduce(function (furthest, threat) { return Math.max(furthest, Math.abs(threat.y)); }, FORMATION_RADII.middle) ?? FORMATION_RADII.middle;
 				const pixelsPerUnit = view.width / (view.camera.right - view.camera.left);
 				const fieldRadius = Math.max(1, view.width / 2 - screenOffsetX - 14);
 				const usualZoom = view.width < 1100 || view.height <= 500 ? 0.18 : 0.22;
-				scoutZoom = Math.min(usualZoom, fieldRadius / (flank * pixelsPerUnit));
+				const depth = passage?.threats.reduce(function (furthest, threat) { return Math.max(furthest, Math.abs(threat.x)); }, FORMATION_RADII.middle) ?? FORMATION_RADII.middle;
+				const verticalLimit = scoutHeight ? Math.max(36, scoutHeight / 2 - 15) / (depth * pixelsPerUnit * Math.cos(controls.getPolarAngle())) : usualZoom;
+				scoutZoom = Math.min(usualZoom, fieldRadius / (flank * pixelsPerUnit), verticalLimit);
 				controls.minZoom = Math.min(MIN_CAMERA_ZOOM, scoutZoom);
 				if (!fittingView) { focus = 'ark'; frameScout(state.ark.angle); }
 				else if (usingScoutZoom && view.camera.zoom !== scoutZoom) {
@@ -449,7 +470,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 				if (usingScoutZoom && behind && state.voyage && !reducedMotion) {
 					controls.rotateLeft(-0.34); controls.update();
 				}
-				const cruiseZoom = state.voyage ? (view.width < 370 ? 0.3 : 0.335) : 0.28;
+				const cruiseZoom = view.height <= 500 && view.width < 700 ? 0.25 : state.voyage ? (view.width < 370 ? 0.3 : 0.335) : 0.28;
 				view.camera.zoom = usingScoutZoom ? cruiseZoom : Math.max(MIN_CAMERA_ZOOM, view.camera.zoom);
 				view.camera.updateProjectionMatrix();
 				labelsDirty = true;
@@ -506,15 +527,26 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			const shieldView = shieldAppearance(state);
 			shield.visible = shieldView.aegisVisible; energyShield.visible = shieldView.energyVisible;
 			energyShield.material.opacity = shieldView.energyOpacity; energyShield.material.color.set(shieldView.energyColor);
-			const mount = state.mounts[selected];
+			// Formation rings represent every gun on the proposed ship, not the
+			// arc of the last individual gun selected in the Guns tab.
+			const mount = fitting && scout?.formation ? undefined : state.mounts[selected];
 			range.visible = !cinematic && !!mount?.weapon && (fitting || !state.voyage || screenOffsetX > 0);
-			range.material.opacity = fitting ? 0.72 : 0.22;
+			range.material.opacity = fitting ? 1 : 0.22;
+			sector.visible = fitting;
 			if (mount?.weapon) {
-				const coverage = coverageFor(state, mount); const signature = `${selected}/${coverage.range}/${coverage.arc}/${coverage.center}`;
+				const coverage = coverageFor(state, mount);
+				// Scout symbols are plotted on the gun plane. Account for the vertical
+				// separation between a gun and the initial flight layer in its footprint.
+				const radius = fitting ? Math.sqrt(coverage.range ** 2 - (TURRET_HEIGHT - FLIGHT_HEIGHT) ** 2) : coverage.range;
+				const signature = `${radius}/${coverage.arc}/${coverage.center}`;
 				if (signature !== coverageSignature) {
-					const points = Array.from({ length: 97 }, function (_, i) { const angle = coverage.center - coverage.arc / 2 + coverage.arc * i / 96; return new Vector3(Math.cos(angle) * coverage.range, 0, Math.sin(angle) * coverage.range); });
+					const points = Array.from({ length: 97 }, function (_, i) { const angle = coverage.center - coverage.arc / 2 + coverage.arc * i / 96; return new Vector3(Math.cos(angle) * radius, 0, Math.sin(angle) * radius); });
 					if (coverage.arc < Math.PI * 2) { points.unshift(new Vector3()); points.push(new Vector3()); }
-					range.geometry.dispose(); range.geometry = new BufferGeometry().setFromPoints(points); coverageSignature = signature;
+					range.geometry.dispose();
+					range.geometry = new BufferGeometry().setFromPoints(points);
+					sector.geometry.dispose();
+					sector.geometry = new CircleGeometry(radius, 96, coverage.center - coverage.arc / 2, coverage.arc);
+					coverageSignature = signature;
 				}
 				range.position.set(mount.x, TURRET_HEIGHT, mount.y);
 			}
@@ -572,7 +604,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			deepSpace.update(view, passage, cinematic, journey.progress, reducedMotion);
 			renderer.clear(); renderer.render(deepSpace.scene, deepSpace.camera); renderer.clearDepth();
 			if (gate.scene.visible) { renderer.render(gate.scene, view.camera); renderer.clearDepth(); }
-			renderer.render(scene, view.camera); if (!cinematic) drawLabels(state, selected, selectedSlot);
+			renderer.render(scene, view.camera); if (!cinematic) drawLabels(state, selected, selectedSlot, scout?.formation);
 		},
 		orbitCamera: function (horizontal, vertical, zoom, deltaSeconds) {
 			if (disposed || cinematicView) return;
@@ -594,9 +626,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			const fleet = direct?.kind === 'fleet' ? direct.id : undefined;
 			if (mount < 0 && !enemy && !fleet?.startsWith('escort:')) { const candidate = pickMount(point, view, state.mounts.map(function (mount) { return { ...mount, ...mountWorld(state, mount) }; })); if (candidate >= 0 && mountVisibility[candidate]) mount = candidate; }
 			if (mount < 0 && !enemy && !fleet) { const candidate = pickEnemy(point, view, state.enemies); if (candidate) { const center = hit(toScreen(candidate, view, FLIGHT_HEIGHT + (candidate.z ?? 0)), roots); if (center?.kind === 'enemy' && center.id === candidate.id) enemy = candidate; } }
-			const slot = mount < 0 && !enemy && !fleet && state.convoy && state.status === 'fitting' ? FORMATION.filter(function (candidate) {
-				return !state.convoy?.platforms.some(function (platform) { return platform.slot === candidate; });
-			}).map(function (candidate) {
+			const slot = mount < 0 && !enemy && !fleet && state.convoy && state.status === 'fitting' ? FORMATION.map(function (candidate) {
 				const screen = toScreen(worldPoint(state, FORMATION_SLOTS[candidate]), view, DECK_HEIGHT);
 				return { slot: candidate, distance: Math.hypot(screen.x - point.x, screen.y - point.y) };
 			}).sort(function (a, b) { return a.distance - b.distance; }).find(function (candidate) { return candidate.distance <= 26; })?.slot : undefined;

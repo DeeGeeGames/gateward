@@ -23,6 +23,15 @@ export const FORMATION_SLOTS = {
 	'middle-7': station('middle', 292.5, 'Middle 7 · Port fore'),
 	'middle-8': station('middle', 337.5, 'Middle 8 · Fore port'),
 } satisfies Record<Formation, { x: number; y: number; ring: 'inner' | 'middle'; label: string }>;
+
+// Share mount origins between the formation preview and the live fleet.
+export const mountStation = function (slot: Formation, count: number, index: number) {
+	const station = FORMATION_SLOTS[slot];
+	const facing = Math.atan2(station.y, station.x);
+	const offset = count === 1 ? 0 : count === 2 ? (index === 0 ? -20 : 20) : (index % 2 === 0 ? -24 : 24);
+	return { x: station.x + offset, y: station.y + (count === 4 ? (index < 2 ? -20 : 20) : 0), facing };
+};
+
 export const HULLS = {
 	corvette: { name: 'Corvette', cost: 120, hp: 160, mounts: 1, radius: 34, scale: 0.75 },
 	frigate: { name: 'Frigate', cost: 220, hp: 240, mounts: 2, radius: 48, scale: 1 },

@@ -1,6 +1,11 @@
 import { tactical } from './combat-scale';
 import { SMALL_CRAFT_SPEED_SCALE } from './ship-config';
 
+export const enemyName = function (kind: keyof typeof ENEMIES, count = 1) {
+	const name = kind === 'raider' ? 'fighter' : kind === 'armored' ? 'armored ship' : kind === 'lock' ? 'gate lock' : kind;
+	return count === 1 ? name : name + 's';
+};
+
 export const CAPITAL_SPEED_SCALE = 0.25;
 export const ENEMIES = {
 	lock: { hp: 850, speed: 0, range: 0, damage: 340, reload: 0, reward: 100, armor: 0.72 },

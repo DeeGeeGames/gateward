@@ -1,3 +1,4 @@
+import { enemyName } from './enemy-config';
 import { DOCTRINE_IDS, DOCTRINES, type DoctrineId } from './doctrines';
 import { OPERATION_IDS, OPERATIONS, type OperationId, type Passage } from './operations';
 import { operationRecord } from './operation-record';
@@ -51,7 +52,7 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 	const describeDoctrine = function () {
 		node('replace-warning').hidden = true;
 		node('unspent').textContent = `${650 - (selectedDoctrine ? DOCTRINES[selectedDoctrine].cost : 0)} salvage left`;
-		node('loadout-description').textContent = selectedDoctrine ? DOCTRINES[selectedDoctrine].loadout : 'Two unarmed frigates and eight empty ark mounts. Fit your own guns.';
+		node('loadout-description').textContent = selectedDoctrine ? DOCTRINES[selectedDoctrine].loadout + ' · ' + DOCTRINES[selectedDoctrine].description : 'Two unarmed frigates and eight empty ark mounts. Fit your own guns.';
 	};
 	doctrineSelect.addEventListener('change', function () {
 		selectedDoctrine = DOCTRINE_IDS.find(function (id) { return id === doctrineSelect.value; }); describeDoctrine();
@@ -75,7 +76,7 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 	selectOperation('kepler');
 	const support = node('refit-support');
 	const supportTitle = document.createElement('h3'); supportTitle.textContent = 'REFIT SUPPORT / CHOOSE ONE';
-	const supportCopy = document.createElement('p'); supportCopy.textContent = 'One additional supply package. Choose what your next passage needs.';
+	const supportCopy = document.createElement('p'); supportCopy.textContent = 'Take one free package before launch. Unclaimed supplies stay behind.';
 	support.append(supportTitle, supportCopy);
 	const supportButtons = REFIT_SUPPORT_IDS.map(function (id) {
 		const control = document.createElement('button'); control.type = 'button'; control.dataset['support'] = id;
@@ -92,7 +93,7 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 	const scoutSummary = node('scout-summary');
 	const scoutKeyItems = node('scout-key');
 	const scoutDetail = node('passage-scout');
-	const update = function () {
+	const update = function (showingScoutDetail: boolean) {
 		const state = getState();
 		const passages: readonly Passage[] = passagesFor(state);
 		const index = Math.min(passages.length - 1, state.status === 'fitting' ? state.wave : state.wave - 1);
@@ -113,11 +114,13 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 		}
 		const showScout = state.status === 'fitting' && !!state.convoy && !!passage;
 		battlefieldScout.hidden = scoutDetail.hidden = !showScout;
-		if (showScout && passage && key !== scoutKey) {
-			scoutKey = key;
+		const scoutView = key + '/' + showingScoutDetail;
+		if (showScout && passage && scoutView !== scoutKey) {
+			scoutKey = scoutView;
 			const groups = new Map<EnemyKind, number>();
 			for (const threat of passage.threats) if (!threat.delay) groups.set(threat.kind, (groups.get(threat.kind) ?? 0) + 1);
-			scoutSummary.textContent = passage.scoutCue ?? 'Compare scouted positions with gun arcs.';
+			scoutSummary.textContent = showingScoutDetail ? 'Select a ship to move or refit it. Drag to orbit.'
+				: passage.scoutCue ?? 'Compare scouted positions with gun arcs.';
 			const keys = Array.from(groups, function ([kind, count]) {
 				const item = document.createElement('span');
 				const marker = SCOUT_MARKERS[kind];
@@ -125,7 +128,7 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 				symbol.textContent = marker.symbol;
 				symbol.style.color = marker.color;
 				symbol.setAttribute('aria-hidden', 'true');
-				item.append(symbol, ` ${count} ${count === 1 ? marker.one : marker.many}`);
+				item.append(symbol, ` ${count} ${enemyName(kind, count)}`);
 				return item;
 			});
 			const incoming = passage.threats.filter(function (threat) { return threat.delay; }).length;
@@ -134,7 +137,7 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 				reserves.textContent = '+ ' + incoming + ' reserves';
 				keys.push(reserves);
 			}
-			scoutKeyItems.replaceChildren('Starts', ...keys);
+			scoutKeyItems.replaceChildren('At launch', ...keys);
 		}
 		const report = state.convoy?.reports?.[state.wave - 1];
 		node('last-report').hidden = state.status !== 'fitting' || !report;

@@ -1,4 +1,4 @@
-import { operationFor, passageHadLosses, passagesFor, PASSAGE_SECONDS, WAVE_COUNT, type PassageReport, type State } from './simulation';
+import { MAX_HULL, operationFor, passageHadLosses, passagesFor, PASSAGE_SECONDS, WAVE_COUNT, type PassageReport, type State } from './simulation';
 import { effectiveOutputs } from './systems';
 
 export interface SystemsSummary {
@@ -55,5 +55,6 @@ export const systemsResultMessage = function (state: State): string {
 	const disablements = describeCrossingLosses(state.convoy?.reports ?? []);
 	if (outcome === 'arkDestroyed') return `Ark destroyed before reaching ${destination}.${disablements ? ` Crossing losses · ${disablements}.` : ''} Review shields, coverage and repair timing.`;
 	const arrival = disablements ? `Crossing losses · ${disablements}.` : state.convoy ? 'All convoy ships remained operational.' : '';
-	return `${destination} reached. ${arrival ? `${arrival} ` : ''}The ark can reach the gate with surviving hostiles still in the area.`;
+	if (state.convoy) return `${destination} reached with ${Math.ceil(state.hull)} / ${MAX_HULL} hull. ${arrival}`;
+	return `${destination} reached. The ark can reach the gate with surviving hostiles still in the area.`;
 };

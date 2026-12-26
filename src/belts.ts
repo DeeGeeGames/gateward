@@ -1,5 +1,6 @@
-import { FORMATION_SLOTS } from './formation';
-import type { Platform, State } from './simulation';
+import { damagePlatform } from './platform-damage';
+import { FORMATION_SLOTS, type Formation } from './formation';
+import type { State } from './simulation';
 import { DECK_ALTITUDE } from './space';
 import { absorbShieldDamage } from './systems';
 
@@ -16,6 +17,7 @@ export interface Belt {
 }
 
 const payout = 140;
+const plasmaDamage = { exposed: 120, protected: 24 };
 const passageLength = 1920;
 
 export const createBelt = function (kind: BeltKind, startX: number): Belt {
@@ -38,11 +40,17 @@ export const beltHint = function (kind: BeltKind): string {
 };
 
 // The ark advances on +X. Aft stations can finish the passage short of the bank.
-const crossingX = function (belt: Belt, platform: Platform): number {
-	const slot = FORMATION_SLOTS[platform.slot];
-	if (platform.hp <= 0 || slot.y < belt.minY || slot.y > belt.maxY) return Infinity;
+const crossingX = function (belt: Belt, position: Formation): number {
+	const slot = FORMATION_SLOTS[position];
+	if (slot.y < belt.minY || slot.y > belt.maxY) return Infinity;
 	const crossing = belt.x - (Math.abs(slot.x) < 1e-8 ? 0 : slot.x);
 	return crossing <= belt.endX ? crossing : Infinity;
+};
+
+export const stationHazard = function (belt: Belt | undefined, position: Formation) {
+	if (!belt || belt.kind === 'surge') return '';
+	if (!Number.isFinite(crossingX(belt, position))) return belt.salvage ? 'Outside salvage lane' : 'Clear of plasma';
+	return belt.salvage ? 'Salvage lane · +' + payout + ' once per passage' : `Plasma · ${plasmaDamage.exposed} damage or ${plasmaDamage.protected} with Aegis`;
 };
 
 const nextCrossing = function (state: State, belt: Belt): number {
@@ -50,7 +58,8 @@ const nextCrossing = function (state: State, belt: Belt): number {
 	if (belt.kind === 'surge') return belt.x;
 	let next = Infinity;
 	for (const platform of state.convoy?.platforms ?? []) {
-		const x = crossingX(belt, platform);
+		if (platform.hp <= 0) continue;
+		const x = crossingX(belt, platform.slot);
 		if (x > state.ark.x && x < next) next = x;
 	}
 	return next;
@@ -85,14 +94,18 @@ export const advanceBelt = function (state: State, previousX: number): void {
 	const protectedByAegis = state.aegisRemaining > 0;
 	if (belt.kind === 'surge') {
 		if (previousX >= belt.x || state.ark.x < belt.x) return;
-		const overflow = absorbShieldDamage(state.systems, protectedByAegis ? 48 : 240);
+		const damage = protectedByAegis ? 48 : 240;
+		const overflow = absorbShieldDamage(state.systems, damage);
+		state.message = `Ark surge${protectedByAegis ? ' · Aegis held' : ''} · −${Math.round(damage - overflow)} shield · −${Math.round(overflow)} hull`;
+		state.messageTime = 3;
 		state.hull = Math.max(0, state.hull - overflow);
 		flash(state, belt, 0, overflow > 0 ? '#ff897e' : '#88f1e4');
 		belt.resolved = true;
 		return;
 	}
 	for (const platform of convoy.platforms) {
-		const x = crossingX(belt, platform);
+		if (platform.hp <= 0) continue;
+		const x = crossingX(belt, platform.slot);
 		if (previousX >= x || x > state.ark.x) continue;
 		const y = FORMATION_SLOTS[platform.slot].y;
 		if (belt.salvage) {
@@ -105,15 +118,10 @@ export const advanceBelt = function (state: State, previousX: number): void {
 			return;
 		}
 		flash(state, belt, y, protectedByAegis ? '#88f1e4' : '#ff897e');
-		platform.hp = Math.max(0, platform.hp - (protectedByAegis ? 24 : 120));
-		if (platform.hp === 0) {
-			for (const mount of state.mounts) {
-				if (mount.platform !== platform.id) continue;
-				mount.weapon = undefined;
-				mount.level = 0;
-				mount.integrity = 0;
-			}
-		}
+		const damage = protectedByAegis ? plasmaDamage.protected : plasmaDamage.exposed;
+		state.message = `P${platform.id + 1} · Plasma hit · −${damage} hull${protectedByAegis ? ' with Aegis' : ''}`;
+		state.messageTime = 3;
+		damagePlatform(state, platform, damage, 'plasma');
 	}
 	// A safe formation may cruise immediately, but the bank remains in view.
 	if (state.ark.x >= belt.x) belt.resolved = true;

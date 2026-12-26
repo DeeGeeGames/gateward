@@ -10,5 +10,5 @@ export const readPreferences = function (): Preferences {
 	} catch { return DEFAULTS; }
 };
 export const savePreferences = function (preferences: Preferences) {
-	try { localStorage.setItem(KEY, JSON.stringify(preferences)); } catch { /* Settings remain usable when storage is unavailable. */ }
+	try { localStorage.setItem(KEY, JSON.stringify(preferences)); return true; } catch { return false; }
 };

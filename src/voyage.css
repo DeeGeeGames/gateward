@@ -1,7 +1,7 @@
 .plot { background:#b5e4d1; color:#0a2226; border-color:#daf8ed; letter-spacing:.02em; }
 #chart { background:linear-gradient(135deg,#030d16d6,#041821a1),radial-gradient(ellipse at 30% 0%,#1e475a78,transparent); }
 .chart-sheet { width:min(880px,100%); margin:auto; padding:32px 40px; background:#081920f7; border:1px solid #4e6970; box-shadow:0 18px 80px #0008; border-radius:5px; }
-.chart-sheet header,.chart-sheet footer,.chart-manifest { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.chart-sheet header,.chart-status,.chart-manifest { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .chart-sheet .eyebrow { text-transform:uppercase; color:#efc189; letter-spacing:.14em; }
 .chart-sheet h2 { font-size:36px; letter-spacing:-.025em; font-weight:500; margin:6px 0 0; color:#f3f1e8; }
 #chart-menu { background:none; padding:8px 16px; }
@@ -26,7 +26,18 @@
 .branch .plot { display:block; margin-top:18px; width:100%; padding:13px; border-radius:2px; text-align:center; font-size:14px; }
 .branch:hover .plot { background:#dbf6e7; }
 #installed { display:flex; flex-wrap:wrap; gap:5px 20px; font-size:12px; color:#a7c8c8; }
-.chart-sheet footer { border-top:1px solid #29434d; margin-top:20px; padding-top:14px; color:#93adb6; font:11px monospace; }
+.chart-status { margin-top:10px; color:#abc3cc; font:12px monospace; gap:4px; }
+#chart-saved.warning,#fit-save-warning { color:#ffb98a; }
+#fit-save-warning { font-size:12px; }
+@media(min-width:701px) and (max-height:780px) {
+	.chart-sheet { padding:14px 22px; }
+	#star-chart { margin:8px 0; }
+	.chart-manifest,#branches { margin:10px 0; }
+	.branch { padding:14px 18px; }
+	.branch .dispatch { margin:4px 0 8px; }
+	.branch .plot { margin-top:10px; padding:10px; }
+	.branch .reward { padding-top:6px; }
+}
 #logbook h3 { color:var(--mint); font-size:24px; margin:14px 0 0; }
 #result[data-outcome="arkDestroyed"] #logbook h3 { color:var(--gold); }
 #result details>summary { color:var(--gold); font-size:14px; padding:13px 0; cursor:pointer; border-top:1px solid var(--line); }
@@ -82,7 +93,7 @@
 	.chart-manifest { font-size:11px; margin:14px 0 10px; gap:6px; }
 	#arrival-log { font-size:12px; }
 	.map-labels { font-size:8px; }
-	.chart-sheet footer { margin-top:14px; }
+	.chart-status { font-size:11px; }
 	#game[data-screen=running] #drive-strip { gap:4px; }
 	#drive-strip button { min-height:44px; font-size:11px; }
 	.fit-tabs button { font-size:11px; }

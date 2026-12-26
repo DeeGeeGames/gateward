@@ -1,11 +1,12 @@
+import { damagePlatform } from './platform-damage';
 import { advanceBelt } from './belts';
 import { completeLeg, hasModule, voyageFireRate, type Voyage } from './voyage';
 import { KEPLER_PASSAGES, OPERATIONS, type Operation, type OperationId } from './operations';
 import type { DoctrineId } from './doctrines';
 import type { RefitSupportReceipt } from './refit-support';
-import { FORMATION, FORMATION_SLOTS, HULLS, type Formation, type HullKind } from './formation';
+import { FORMATION, FORMATION_SLOTS, HULLS, mountStation, type Formation, type HullKind } from './formation';
 export { FORMATION, FORMATION_SLOTS, FORMATION_RADII, HULLS, type Formation, type HullKind } from './formation';
-import { CAPITAL_SPEED_SCALE, ENEMIES } from './enemy-config';
+import { CAPITAL_SPEED_SCALE, ENEMIES, enemyName } from './enemy-config';
 export { ENEMIES } from './enemy-config';
 import { tactical } from './combat-scale';
 import { spawnArrivals, spawnTrigger, ENCOUNTER_SPAWN, type RouteSpawn } from './route-defense';
@@ -33,7 +34,7 @@ export const WAVE_COUNT = ENCOUNTERS.length;
 export const APPROACH = { spawnRange: tactical(2200), cruiseSpeed: tactical(60) } as const;
 export const WEAPONS = {
 	beam: { name: 'Beam', cost: 125, range: tactical(300), damage: 48, reload: 0.4, speed: 0, rotationSpeed: Math.PI, description: 'Sustained instant damage. Armor reduces damage.' },
-	flak: { name: 'Flak', cost: 75, range: tactical(255), damage: 13, reload: 0.32, speed: tactical(650), rotationSpeed: Math.PI * 2, description: 'Rapid fire. Prefers classified light raiders. Focus overrides.' },
+	flak: { name: 'Flak', cost: 75, range: tactical(255), damage: 13, reload: 0.32, speed: tactical(650), rotationSpeed: Math.PI * 2, description: 'Rapid fire. Prefers classified fighters. Focus overrides.' },
 	rail: { name: 'Railgun', cost: 115, range: tactical(440), damage: 95, reload: 2.2, speed: tactical(1100), rotationSpeed: Math.PI / 2, description: 'Pierces armor. Prefers classified armored ships and flagships. Focus overrides.' },
 	missile: { name: 'Missile', cost: 135, range: tactical(355), damage: 52, reload: 1.8, speed: tactical(300), rotationSpeed: Math.PI * 2 / 3, description: `Homing splash. Prefers detected clusters within ${tactical(85)}m. Focus overrides.` },
 };
@@ -52,7 +53,7 @@ export interface Shot extends Point { vz?: number; originHeight?: number; origin
 export type CombatFeedback =
 	| { kind: 'muzzle'; mount: number; weapon: Weapon; aim: number }
 	| { kind: 'impact'; shield: number; armor: number; hull: number; deck: boolean }
-	| { kind: 'destruction' };
+	| { kind: 'destruction'; platform?: number };
 export interface Effect extends Point { feedback?: CombatFeedback; sourceShot?: Shot; radius: number; life: number; maxLife: number; color: string }
 export interface Arrival { spawn?: RouteSpawn; fighters?: number; at: number; kind: EnemyKind; x: number; y: number }
 export const SECTORS = ['port', 'starboard', 'ahead', 'astern'] as const;
@@ -159,13 +160,11 @@ export const createConvoyState = function (operation: OperationId = 'kepler'): S
 };
 export const positionPlatforms = function (state: State) {
 	for (const platform of state.convoy?.platforms ?? []) {
-		const station = FORMATION_SLOTS[platform.slot];
-		const facing = Math.atan2(station.y, station.x);
 		const mounts = state.mounts.filter(function (mount) { return mount.platform === platform.id; });
 		for (const [index, mount] of mounts.entries()) {
-			const offset = mounts.length === 1 ? 0 : mounts.length === 2 ? (index === 0 ? -20 : 20) : (index % 2 === 0 ? -24 : 24);
-			mount.x = station.x + offset; mount.y = station.y + (mounts.length === 4 ? (index < 2 ? -20 : 20) : 0);
-			mount.facing = facing; mount.aim = facing;
+			const station = mountStation(platform.slot, mounts.length, index);
+			Object.assign(mount, station);
+			mount.aim = station.facing;
 		}
 	}
 };
@@ -233,7 +232,7 @@ export const launchPassage = function (state: State): boolean {
 		state.enemies.push({ ...point, ...(threat.kind === 'carrier' ? { hangar: { remaining: 8, launched: 0, cooldown: 0 } } : {}), spawn: { point: { ...point }, side: threat.y < 0 ? -1 : 1, distance: state.systems.distanceTraveled, activated: true }, flight: createFlight(threat, { x: Math.cos(state.ark.angle), y: Math.sin(state.ark.angle) }, 0, state.nextId), id: state.nextId++, kind: threat.kind, hp, maxHp: hp, cooldown: 1 });
 	}
 	state.arrivals.sort(function (a, b) { return a.at - b.at; });
-	notify(state, `${passage.name}: automatic passage underway. Survive ${PASSAGE_SECONDS}s.`); return true;
+	notify(state, `${passage.name}: Survive ${PASSAGE_SECONDS}s. Weapons fire automatically.`); return true;
 };
 const canFit = function (state: State, mount?: Mount): boolean {
 	return canOrder(state) && (!state.convoy || state.status === 'fitting') && (mount?.platform === undefined || !!state.convoy?.platforms.some(function (platform) { return platform.id === mount.platform && platform.hp > 0; }));
@@ -340,7 +339,9 @@ export const deploy = function (state: State, kind: EscortKind): boolean {
 	return true;
 };
 export const craftCount = function (state: State): number {
-	return state.escorts.length + state.wings.filter(function (w) { return w.phase === 'ready' || w.phase === 'rearming'; }).reduce(function (n, w) { return n + w.craft.length; }, 0);
+	// A returning wing still owns each fighter as it leaves the flight list to dock.
+	const fighters = state.wings.reduce(function (sum, wing) { return sum + wing.craft.length; }, 0);
+	return fighters + state.escorts.filter(function (craft) { return craft.wingId === undefined; }).length;
 };
 const makeFighter = function (state: State, wingId: number): Escort {
 	return { id: state.nextId++, wingId, kind: 'interceptor', ...worldPoint(state, { x: -110, y: 0 }), hp: ESCORTS.interceptor.hp, cooldown: 0, angle: state.ark.angle };
@@ -462,7 +463,7 @@ const advanceRepairs = function (state: State, dt: number) {
 		if (id === 'hull') state.hull = value;
 		else if (id === 'engines' || id === 'sensors' || id === 'generator') state.systems[id].integrity = value;
 		else { const mount = state.mounts[Number(id.slice(6))]; if (mount) mount.integrity = value; }
-		if (value >= item.maximum) { delete state.repairs[id]; notify(state, `${item.name} restored; ${crews} crews released.`); if (id === 'sensors') state.systems.sensors.repairs++; }
+		if (value >= item.maximum) { delete state.repairs[id]; notify(state, `${item.name} restored; ${crews} ${crews === 1 ? 'crew' : 'crews'} released.`); if (id === 'sensors') state.systems.sensors.repairs++; }
 	}
 };
 // Surface regions: aft cap engines, bow cap sensors. Side strips (|y| >=39):
@@ -513,7 +514,7 @@ export const pulse = function (state: State): boolean {
 		const d = distance(enemy, state.ark);
 		if (enemy.kind !== 'lock' && d < tactical(310)) { enemy.hp -= 45; const angle = Math.atan2(enemy.y - state.ark.y, enemy.x - state.ark.x); enemy.x += Math.cos(angle) * tactical(75); enemy.y += Math.sin(angle) * tactical(75); }
 	}
-	notify(state, 'AEGIS: incoming rounds cleared. 80% hull protection for 5 seconds.'); return true;
+	notify(state, 'Aegis · Rounds cleared · 80% hull protection for 5s'); return true;
 };
 // Keep each flank's finite fighter complement aboard one arriving carrier.
 export const embarkFighters = function (arrivals: readonly Arrival[]): Arrival[] {
@@ -557,7 +558,7 @@ export const contactWarning = function (state: State): string {
 	if (!contact) return 'Scanning for contacts';
 	if (contactIntel(state, contact) === 'detected') return `${contactDirection(localPoint(state, contact))} · unclassified contact`;
 	const count = contacts.filter(function (enemy) { return enemy.kind === contact.kind && contactDirection(localPoint(state, enemy)) === contactDirection(localPoint(state, contact)) && contactIntel(state, enemy) === 'classified'; }).length;
-	return `${contactDirection(localPoint(state, contact))} · ${count} ${contact.kind} · identified`;
+	return `${contactDirection(localPoint(state, contact))} · ${count} ${enemyName(contact.kind, count)} · identified`;
 };
 const effect = function (state: State, point: Point, radius: number, color: string, sourceShot?: Shot) {
 	state.effects.push({ x: point.x, y: point.y, ...(point.z === undefined ? {} : { z: point.z }), radius, life: 0.45, maxLife: 0.45, color, ...(sourceShot ? { sourceShot: { ...sourceShot } } : {}) });
@@ -864,9 +865,9 @@ export const step = function (state: State, dt: number) {
 			}
 			const platformHit = state.convoy?.platforms.find(function (platform) { const point = worldPoint(state, { ...FORMATION_SLOTS[platform.slot], z: DECK_ALTITUDE }); const previous = { ...point, x: point.x + previousArk.x - state.ark.x, y: point.y + previousArk.y - state.ark.y }; return platform.hp > 0 && movingContact(point, previous, before, shot, HULLS[platform.hull].radius); });
 			if (platformHit) {
-				platformHit.hp = Math.max(0, platformHit.hp - shot.damage * (hasModule(state, 'plating') ? 0.63 : 1)); shot.life = 0;
+				damagePlatform(state, platformHit, shot.damage * (hasModule(state, 'plating') ? 0.63 : 1), 'enemy fire');
+				shot.life = 0;
 				effect(state, shot, 30, '#ff897e');
-				if (platformHit.hp === 0) for (const mount of state.mounts) if (mount.platform === platformHit.id) { mount.weapon = undefined; mount.level = 0; mount.integrity = 0; }
 				continue;
 			}
 			const hit = state.escorts.find(function (escort) { return escort.hp > 0 && movingContact(escort, previousEscorts.get(escort.id) ?? escort, before, shot, (escort.kind === 'guardian' ? 20 : 12) * craftScale(escort.kind)); });
@@ -891,7 +892,7 @@ export const step = function (state: State, dt: number) {
 		state.salvage += reward;
 		if (state.convoy?.departure) state.convoy.departure.salvageEarned += reward;
 		state.kills += 1;
-		if (enemy.kind === 'lock') notify(state, 'Gate lock broken · corridor clear');
+		if (enemy.kind === 'lock') notify(state, 'Gate lock broken · +' + reward + ' salvage');
 		state.effects.push({ x: enemy.x, y: enemy.y, z: enemy.z ?? 0, radius: enemy.kind === 'flagship' || enemy.kind === 'lock' ? 95 : enemy.kind === 'armored' ? 38 : 24, life: 0.65, maxLife: 0.65, color: '#ffb87b', feedback: { kind: 'destruction' } });
 	}
 	for (const escort of state.escorts) if (escort.hp <= 0) { state.escortLosses++; state.effects.push({ x: escort.x, y: escort.y, z: escort.z ?? 0, radius: 22, life: 0.65, maxLife: 0.65, color: '#81cfe7', feedback: { kind: 'destruction' } }); }

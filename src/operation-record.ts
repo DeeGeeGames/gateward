@@ -49,6 +49,6 @@ export const recordOperation = function (id: OperationId, outcome: OperationOutc
 			record[outcome]++;
 		}
 	}
-	try { localStorage.setItem(key(id), JSON.stringify(record)); }
-	catch { /* Completion remains valid if local storage is unavailable. */ }
+	try { localStorage.setItem(key(id), JSON.stringify(record)); return true; }
+	catch { return false; }
 };

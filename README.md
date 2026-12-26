@@ -36,7 +36,9 @@ Each fitting stop is saved on the current browser origin in
 fitting. Victory or defeat retires the checkpoint and updates
 `gateward.voyage.v1.archive`. When another tab changes a checkpoint the older
 tab can keep playing with saving suspended. Short operations have separate
-records and leave a saved voyage in place.
+records and leave a saved voyage in place. If a checkpoint cannot be read,
+the title warns you before replacing it. A failed save leaves the previous
+checkpoint in place and shows a warning in the chart and fitting view.
 
 ## Passage rules
 
@@ -102,8 +104,13 @@ choices remain useful. Balance and feel are provisional.
 
 ## Controls and secondary systems
 
+Open **Settings & credits** on the title screen to adjust sound and display
+before departure. These controls are also available while paused.
+
 Mouse/touch: click a ship or turret to follow its ship; turret clicks still open
-the fitting actions. Selecting a mount in the Fit drawer keeps the scout view in place.
+the fitting actions. Choose **Move / swap** and select a station on the map
+or in Formation. Check reach and lane exposure before confirming the move.
+Selecting a mount in the Fit drawer keeps the scout view in place.
 Focus changes ease across while preserving orbit and zoom;
 reduced motion skips the transition. Fleet also selects ships by keyboard or
 controller, including docked fighters. Use Fit to select mounts, buy/sell/upgrade,
@@ -122,7 +129,8 @@ switch modes on the title screen and cycle fitting sections and systems in
 play. Y toggles the last drawer. Start pauses. The right stick scrolls an open
 panel. Left and right adjust sliders and lists. Press **X** to launch from
 fitting or select Launch passage. A newly connected/refocused pad must release
-held buttons before issuing commands. During combat, press **X** for Aegis.
+held buttons before issuing commands. Disconnecting the active controller
+pauses a live passage. During combat, press **X** for Aegis.
 On a voyage, click the left stick to focus a gate lock or the right stick to
 activate Overdrive.
 
@@ -184,7 +192,9 @@ A doctrine is only applied to an untouched initial fitting state; it cannot
 silently replace a customized build. Every purchased weapon retains normal full
 refit refunds. During fitting, scout symbols mark enemy starting positions on
 the battlefield beside the selected gun's firing arc. They rotate with the view.
-The scout names the incoming threats and suggests a formation or fitting choice.
+Mint rings identify targets in reach at launch, before the enemies move. In
+Formation, the rings show the combined reach of the selected ship's guns at
+its proposed station. The scout names threats and suggests a fitting choice.
 
 Each surviving nonfinal passage also offers **one optional support package**.
 Choose up to 100 extra ark hull, 80 more salvage, or a full shield recharge. A choice

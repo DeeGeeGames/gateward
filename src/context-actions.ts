@@ -1,6 +1,7 @@
+import { enemyName } from './enemy-config';
 import { FORMATION_SLOTS, HULLS, type Formation } from './formation';
 import { fleetShips, type FleetFocus } from './fleet-focus';
-import { arrangePlatform, build, constructPlatform, constructionCostRequirement, invested, MAX_HULL, pulse, recallAll, repair, REPAIR_CREWS, scrambleAll, sell, setPriority, upgrade, upgradeCost, WEAPONS, type State, type Weapon } from './simulation';
+import { build, constructPlatform, constructionCostRequirement, invested, MAX_HULL, pulse, recallAll, repair, REPAIR_CREWS, scrambleAll, sell, setPriority, upgrade, upgradeCost, WEAPONS, type State, type Weapon } from './simulation';
 import { contactIntel } from './sensors';
 import type { Inspector } from './play-screen';
 
@@ -12,6 +13,7 @@ interface Commands {
 	order: (action: () => boolean) => void;
 	mount: (index: number) => void;
 	slot: (slot: Formation) => void;
+	move: (slot: Formation) => void;
 	inspect: (view: Inspector) => void;
 	follow: (id: FleetFocus) => void;
 	focus: () => void;
@@ -27,17 +29,16 @@ export const createContextActions = function (root: HTMLElement, commands: Comma
 	const actions = document.createElement('div'); actions.className = 'context-buttons';
 	panel.append(header, detail, actions); root.append(panel);
 	let target: Target | undefined;
-	let moving: number | undefined;
 	let anchor = { x: 0, y: 0 };
 	const controls = new Map<string, HTMLButtonElement>();
 	const close = function () {
 		const restoreFocus = panel.contains(document.activeElement);
-		target = undefined; moving = undefined; panel.hidden = true;
+		target = undefined; panel.hidden = true;
 		if (restoreFocus) commands.focus();
 	};
 	dismiss.addEventListener('click', function () { close(); commands.focus(); }, { signal });
 	const select = function (next: Target) {
-		target = next; moving = undefined;
+		target = next;
 		if (next.kind === 'mount') commands.mount(next.index);
 		if (next.kind === 'slot') {
 			commands.slot(next.slot);
@@ -71,7 +72,10 @@ export const createContextActions = function (root: HTMLElement, commands: Comma
 			const adjacent = [siblings.filter(function (i) { return i < index; }).at(-1), siblings.find(function (i) { return i > index; })];
 			for (const i of adjacent) if (i !== undefined) add(`mount-${i}`, `${i < index ? '←' : '→'} Mount ${i + 1}${state.mounts[i]?.weapon ? ' · fitted' : ' · empty'}`, function () { select({ kind: 'mount', index: i }); });
 			const platform = state.convoy?.platforms.find(function (p) { return p.id === mount.platform; });
-			if (platform) add('ship', 'Ship / formation', function () { select({ kind: 'slot', slot: platform.slot }); });
+			if (platform && fitting) add('move', 'Move / swap P' + (platform.id + 1), function () {
+				commands.move(platform.slot);
+			});
+			else if (platform) add('ship', 'Ship details', function () { select({ kind: 'slot', slot: platform.slot }); });
 			add('details', 'Systems details', function () { inspect('mounts'); });
 		};
 		if (target.kind === 'mount') mountActions(target.index);
@@ -79,7 +83,7 @@ export const createContextActions = function (root: HTMLElement, commands: Comma
 			const slot = target.slot; const platform = state.convoy?.platforms.find(function (p) { return p.slot === slot; });
 			title = FORMATION_SLOTS[slot].label;
 			if (!platform) {
-				description = `Hull purchases are permanent; weapons cost extra.${state.mounts.some(function (mount) { return !!mount.weapon; }) ? '' : ' Keep 75 salvage for the first weapon.'} Available: ${Math.floor(state.salvage)} salvage.`;
+				description = `Move ships for free in Formation. Hull purchases are permanent and guns cost extra.${state.mounts.some(function (mount) { return !!mount.weapon; }) ? '' : ' Keep 75 salvage for the first weapon.'} Available: ${Math.floor(state.salvage)} salvage.`;
 				for (const kind of ['corvette', 'frigate', 'cruiser'] as const) {
 					const hull = HULLS[kind]; const required = constructionCostRequirement(state, kind);
 					add(`hull-${kind}`, `${hull.name} · ${hull.cost}`, function () { commands.order(function () {
@@ -89,16 +93,16 @@ export const createContextActions = function (root: HTMLElement, commands: Comma
 					}); }, !fitting || state.salvage < required, `${hull.mounts} turret mounts. Requires ${required} salvage including first-weapon reserve.`);
 				}
 			} else {
-				description = moving === platform.id ? 'Select another ring position to move or swap. Escape cancels.' : `P${platform.id + 1} ${HULLS[platform.hull].name} · ${Math.ceil(platform.hp)} hull`;
+				description = `P${platform.id + 1} ${HULLS[platform.hull].name} · ${Math.ceil(platform.hp)} hull`;
 				for (const [index, mount] of state.mounts.entries()) if (mount.platform === platform.id) add(`fit-${index}`, `Mount ${index + 1} · ${mount.weapon ? WEAPONS[mount.weapon].name : 'Fit weapon'}`, function () { select({ kind: 'mount', index }); }, platform.hp <= 0);
-				add('move', moving === platform.id ? 'Cancel move' : 'Move / swap…', function () { moving = moving === platform.id ? undefined : platform.id; commands.focus(); }, !fitting);
+				add('move', 'Move / swap…', function () { commands.move(platform.slot); }, !fitting);
 			}
 			add('details', 'Shipyard details', function () { inspect('mounts'); });
 		}
 		if (target.kind === 'enemy') {
 			const id = target.id; const enemy = state.enemies.find(function (e) { return e.id === id && e.hp > 0; });
 			if (!enemy || state.priority !== id || contactIntel(state, enemy) === 'unseen') { close(); return; }
-			title = contactIntel(state, enemy) === 'classified' ? `${enemy.kind} · Priority target` : 'Contact · Priority target';
+			title = contactIntel(state, enemy) === 'classified' ? `${enemyName(enemy.kind)} · Priority target` : 'Contact · Priority target';
 			description = 'Eligible weapons focus this target within range and coverage.';
 			add('clear', 'Clear priority', function () { commands.order(function () { return setPriority(commands.state(), undefined); }); close(); });
 			add('details', 'Contact details', function () { inspect('contact'); });
@@ -142,12 +146,6 @@ export const createContextActions = function (root: HTMLElement, commands: Comma
 		update,
 		show: function (next: Target, x: number, y: number) {
 			anchor = { x, y }; select(next); update();
-		},
-		moveTo: function (slot: Formation): boolean {
-			if (moving === undefined) return false;
-			const id = moving;
-			commands.order(function () { return arrangePlatform(commands.state(), id, slot); });
-			select({ kind: 'slot', slot }); update(); return true;
 		},
 	};
 };

@@ -51,3 +51,5 @@
 @container (min-width:390px) {
 	.station-row.middle { grid-template-columns:repeat(8,minmax(0,1fr)); }
 }
+.station-summary .station-forecast { color:var(--mint); }
+.station-forecast:empty { display:none; }
