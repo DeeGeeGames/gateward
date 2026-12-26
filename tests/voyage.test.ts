@@ -4,7 +4,7 @@ import { applyDoctrine } from '../src/doctrines';
 import { outfit, planFit } from '../src/fleet-desk';
 import { chooseRefitSupport } from '../src/refit-support';
 import {
-	build, deploy, launchPassage, MAX_HULL, pulse, replaceFighters, step, upgrade, type State,
+	build, craftCount, deploy, launchPassage, MAX_HULL, pulse, recallAll, replaceFighters, scrambleAll, step, upgrade, type State,
 } from '../src/simulation';
 import { chooseRoute, createVoyage, overdrive } from '../src/voyage';
 import { createCheckpointSlot, restoreVoyage, serializeVoyage } from '../src/voyage-storage';
@@ -92,6 +92,33 @@ test('an unarmed fitting keeps launch funds through escort purchases, replacemen
 	expect(build(fleet, 0, 'flak')).toBe(true);
 });
 
+test('individual fighter landings never free a bay slot that would strand the next checkpoint', function () {
+	const state = createVoyage(201349);
+	chooseRoute(state, 0);
+	for (let i = 0; i < 3; i++) expect(deploy(state, 'interceptor')).toBe(true);
+	build(state, 2, 'rail');
+	build(state, 6, 'rail');
+	launchPassage(state);
+	scrambleAll(state);
+	// Stagger landings without relying on enemy targeting or exact flight times.
+	state.enemies = [];
+	for (let i = 0; i < 100; i++) step(state, 0.05);
+	expect(recallAll(state)).toBe(true);
+	let checked = false;
+	for (let i = 0; i < 810 && state.status === 'running'; i++) {
+		step(state, 0.05);
+		if (!checked && state.wings.some(function (wing) {
+			return wing.phase === 'returning' && state.escorts.filter(function (fighter) { return fighter.wingId === wing.id; }).length < wing.craft.length;
+		})) {
+			expect(craftCount(state)).toBe(9);
+			expect(deploy(state, 'guardian')).toBe(false);
+			checked = true;
+		}
+	}
+	expect(checked).toBe(true);
+	expect(craftCount(reload(state))).toBe(9);
+});
+
 test('a stale tab cannot replace or erase a newer fitting, even after finishing its own run', function () {
 	const data = new Map<string, string>();
 	const storage = function () {
@@ -120,6 +147,28 @@ test('a stale tab cannot replace or erase a newer fitting, even after finishing 
 	const blocked = createCheckpointSlot(function () { throw new Error('Access denied'); });
 	expect(blocked.read()).toBeUndefined();
 	expect(blocked.save(state)).toBe('unavailable');
+});
+
+test('an unreadable checkpoint needs explicit replacement and failed round trips preserve the last good save', function () {
+	let raw: string | null = 'unreadable';
+	const slot = createCheckpointSlot(function () {
+		return {
+			getItem: function () { return raw; },
+			setItem: function (_, value) { raw = value; },
+			removeItem: function () { raw = null; },
+		};
+	});
+	const state = createVoyage(201349);
+	expect(slot.read()).toBeUndefined();
+	expect(slot.unreadable()).toBe(true);
+	expect(slot.save(state)).toBe('unavailable');
+	slot.clear();
+	expect(raw).toBe('unreadable');
+	slot.confirmReplacement();
+	expect(slot.save(state)).toBe('saved');
+	state.ark.x = 420;
+	expect(slot.save(state)).toBe('unavailable');
+	expect(slot.read()?.ark.x).toBe(0);
 });
 
 test('a corrupt path, impossible travel distance or stranded fleet cannot be resumed', function () {

@@ -1,5 +1,7 @@
-import { arrangePlatform, constructPlatform, constructionCostRequirement, type State } from './simulation';
-import { FORMATION, FORMATION_SLOTS, HULLS, type Formation } from './formation';
+import { stationHazard } from './belts';
+import { openingCoverage } from './scout-overlay';
+import { arrangePlatform, passagesFor, constructPlatform, constructionCostRequirement, type Mount, type State } from './simulation';
+import { FORMATION, FORMATION_SLOTS, HULLS, mountStation, type Formation } from './formation';
 
 export const createShipyardPanel = function (root: HTMLElement, getState: () => State, active: () => boolean, order: (action: () => boolean) => void, selectMount: (index: number) => void, signal: AbortSignal) {
 	let selected: Formation = 'ahead';
@@ -36,7 +38,9 @@ export const createShipyardPanel = function (root: HTMLElement, getState: () => 
 
 	const summary = document.createElement('div'); summary.className = 'station-summary'; summary.setAttribute('role', 'status');
 	const location = document.createElement('b'); const description = document.createElement('span');
-	summary.append(location, description);
+	const forecast = document.createElement('span');
+	forecast.className = 'station-forecast';
+	summary.append(location, description, forecast);
 	const choices = document.createElement('div'); choices.className = 'hull-choices';
 	const note = document.createElement('p'); note.className = 'note';
 	choices.append(note);
@@ -88,6 +92,7 @@ export const createShipyardPanel = function (root: HTMLElement, getState: () => 
 	actions.append(move, fit, cancel, confirm);
 	root.append(picker, summary, actions, choices);
 
+	let proposed: readonly Mount[] = [];
 	let previous = '';
 	const update = function () {
 		const state = getState();
@@ -97,7 +102,10 @@ export const createShipyardPanel = function (root: HTMLElement, getState: () => 
 		if (!enabled || !platform || root.closest('[hidden], [data-panel]:not([data-panel="Formation"])')) destination = undefined;
 		const reserve = constructionCostRequirement(state, 'corvette') - HULLS.corvette.cost;
 		const layout = state.convoy?.platforms.map(function (ship) { return ship.id + ship.slot + ship.hull; }).join('/');
-		const key = [playing, enabled, selected, destination, Math.floor(state.salvage), reserve, Math.ceil(platform?.hp ?? 0), layout].join('/');
+		const passage = enabled ? passagesFor(state)[state.wave] : undefined;
+		const mounts = platform && enabled ? state.mounts.filter(function (mount) { return mount.platform === platform.id; }) : [];
+		const kit = mounts.map(function (mount) { return (mount.weapon ?? '-') + mount.level; }).join('/');
+		const key = [playing, enabled, passage?.name, state.voyage?.seed, kit, selected, destination, Math.floor(state.salvage), reserve, Math.ceil(platform?.hp ?? 0), layout].join('/');
 		if (previous === key) return;
 		previous = key;
 		const moving = destination !== undefined;
@@ -123,6 +131,12 @@ export const createShipyardPanel = function (root: HTMLElement, getState: () => 
 		move.disabled = !enabled;
 		fit.disabled = !playing || !platform || platform.hp <= 0;
 		location.textContent = FORMATION_SLOTS[current].label;
+		proposed = mounts.map(function (mount, index) {
+			return { ...mount, ...mountStation(current, mounts.length, index) };
+		});
+		const reach = passage && proposed.some(function (mount) { return mount.weapon; })
+			? openingCoverage(state, passage, proposed) : '';
+		forecast.textContent = [reach, stationHazard(state.voyage?.belt, current)].filter(Boolean).join(' · ');
 		if (platform) {
 			const name = 'P' + (platform.id + 1);
 			const hull = HULLS[platform.hull];
@@ -144,5 +158,10 @@ export const createShipyardPanel = function (root: HTMLElement, getState: () => 
 			control.title = state.salvage < required ? `Need ${required} salvage` : 'Build hull; weapons cost extra';
 		}
 	};
-	return { select, selected: function () { return destination ?? selected; }, focusMove, cancelMove, update };
+	const preview = function (slot: Formation) {
+		if (destination === undefined) return false;
+		stations.get(slot)?.click();
+		return true;
+	};
+	return { select, preview, previewMounts: function () { return proposed; }, selected: function () { return destination ?? selected; }, focusMove, cancelMove, update };
 };

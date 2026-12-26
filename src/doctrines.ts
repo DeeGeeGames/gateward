@@ -15,19 +15,19 @@ const doctrine = function (definition: Omit<Doctrine, 'cost'>): Doctrine {
 };
 export const DOCTRINES = {
 	balanced: doctrine({
-		name: 'Balanced screen', description: 'Mixed weapons cover both flanks. A flexible first convoy with salvage left for your own changes.',
+		name: 'Balanced screen', description: 'Cover both sides and keep funds for refits.',
 		loadout: '2 railguns · 2 flak · 1 beam · frigates on opposite flanks',
 		weapons: [{ mount: 2, weapon: 'rail' }, { mount: 6, weapon: 'rail' }, { mount: 8, weapon: 'flak' }, { mount: 9, weapon: 'beam' }, { mount: 10, weapon: 'flak' }],
 		formation: [{ platform: 0, slot: 'port' }, { platform: 1, slot: 'starboard' }],
 	}),
 	broadside: doctrine({
-		name: 'Iron broadside', description: 'Four ark railguns punish armored ships alongside. Flak frigates screen the flanks; the bow is less protected.',
+		name: 'Iron broadside', description: 'Strong against armor on either side. The bow is exposed.',
 		loadout: '4 railguns · 2 flak · frigates on opposite flanks',
 		weapons: [{ mount: 0, weapon: 'rail' }, { mount: 2, weapon: 'rail' }, { mount: 4, weapon: 'rail' }, { mount: 6, weapon: 'rail' }, { mount: 8, weapon: 'flak' }, { mount: 10, weapon: 'flak' }],
 		formation: [{ platform: 0, slot: 'port' }, { platform: 1, slot: 'starboard' }],
 	}),
 	spearhead: doctrine({
-		name: 'Forward spearhead', description: 'Both frigates meet incoming threats ahead of the ark. Strong opening fire, but the forward ships are exposed.',
+		name: 'Forward spearhead', description: 'Engage early at greater risk to your frigates.',
 		loadout: '2 railguns · 3 flak · 1 missile · both frigates forward',
 		weapons: [{ mount: 8, weapon: 'rail' }, { mount: 9, weapon: 'rail' }, { mount: 10, weapon: 'missile' }, { mount: 11, weapon: 'flak' }, { mount: 2, weapon: 'flak' }, { mount: 6, weapon: 'flak' }],
 		formation: [{ platform: 0, slot: 'inner-fore-port' }, { platform: 1, slot: 'ahead' }],

@@ -24,6 +24,10 @@ export const createSoundObserver = function () {
 		}
 		for (const effect of state.effects) {
 			if (!effects.has(effect) && (effect.feedback?.kind === 'impact' || effect.radius === 10 || effect.radius === 15 || effect.radius === 85)) sounds.add('impact');
+			if (!effects.has(effect) && effect.feedback?.kind === 'destruction' && effect.feedback.platform !== undefined) {
+				sounds.add('explosion');
+				sounds.add('damage');
+			}
 			effects.add(effect);
 		}
 		for (const shot of state.shots) {

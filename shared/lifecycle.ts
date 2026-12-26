@@ -20,10 +20,14 @@ export const mountGame = async function (containerId: string, start: StartGame):
 		window.addEventListener('pagehide', onPageHide);
 	} catch (error: unknown) {
 		console.error(error);
-		const message = document.getElementById('error');
-		if (message) {
-			message.hidden = false;
-			message.textContent = 'Could not start the game. Reload to try again.';
+		const message = document.getElementById('error-message');
+		const panel = document.getElementById('error');
+		const retry = document.getElementById('retry-load');
+		if (panel && message && retry) {
+			panel.hidden = false;
+			message.textContent = 'Could not load the fleet. Check your connection and WebGL support, then try again.';
+			retry.addEventListener('click', function () { location.reload(); });
+			retry.focus();
 		}
 	}
 	return dispose;

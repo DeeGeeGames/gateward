@@ -68,7 +68,7 @@
 .home button.primary:hover:enabled { background:#d6f7e9; }
 #replace-warning { color:var(--gold); }
 .home .command-guide { margin:4px 0 0; font-size:.92em; }
-.home .command-guide summary { color:#bcd5da; }
+.home .command-guide summary { width:50%; color:#bcd5da; }
 .home .command-guide p { color:var(--brief-note); }
 @media (max-height:760px), (max-width:980px) {
 	#brief { --brief-inset:max(env(safe-area-inset-left),4vw); --brief-gap:12px; }
@@ -124,3 +124,12 @@
 	#fleet-choices { grid-template-columns:1fr 1fr; grid-auto-flow:row; }
 	#operation-cards button { padding-inline:2px; }
 }
+
+#settings { width:auto; float:right; margin:4px 0 0 8px; padding:0 4px; color:var(--brief-note); font-size:.92em; }
+#settings:hover { color:var(--mint); }
+#brief #save-warning,#game :is(#record-warning,#preference-warning) { color:var(--gold); }
+#game[data-screen=briefing] #pause-panel :is(.pause-intro,.restart-actions,#restart-warning,#speed,#reset-camera) { display:none; }
+#game[data-screen=briefing] #pause-panel .menu-tools button:last-of-type { grid-column:1/-1; }
+#credits p { margin:6px 0; }
+#game #error { margin:auto; max-width:440px; background:var(--glass); border:1px solid var(--gold); }
+#retry-load { width:100%; color:var(--mint); }

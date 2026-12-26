@@ -4,6 +4,7 @@ export interface ControllerCommands {
 	readonly battleOrder?: (command: 'aegis' | 'lock' | 'overdrive') => void;
 	readonly nextTab: (direction: -1 | 1) => void;
 	readonly pause: () => void;
+	readonly disconnected?: () => void;
 	readonly camera?: (horizontal: number, vertical: number, zoom: number, deltaSeconds: number) => void;
 	readonly cameraEnabled?: () => boolean;
 }
@@ -95,8 +96,10 @@ export const createNavigationInput = function () {
 	};
 };
 
-const visible = function (node: HTMLElement) {
-	return !node.closest('[hidden], [inert]') && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+export const visibleControl = function (node: HTMLElement) {
+	// Chromium can report a layout box for a nested summary in a collapsed report.
+	if (node.closest('[hidden], [inert], details:not([open]) > :not(summary)')) return false;
+	return node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
 };
 
 const reveal = function (node: HTMLElement) {
@@ -113,8 +116,8 @@ const offscreen = function (node: HTMLElement) {
 
 const createNavigation = function (root: HTMLElement, signal: AbortSignal) {
 	const controls = function () {
-		const panel = [...root.querySelectorAll<HTMLElement>('.overlay, #radar, #context-actions')].find(visible) ?? root;
-		return [...panel.querySelectorAll<HTMLElement>('button:enabled, select:enabled, input[type="range"]:enabled, summary, a[href]')].filter(visible);
+		const panel = [...root.querySelectorAll<HTMLElement>('.overlay, #radar, #context-actions')].find(visibleControl) ?? root;
+		return [...panel.querySelectorAll<HTMLElement>('button:enabled, select:enabled, input[type="range"]:enabled, summary, a[href]')].filter(visibleControl);
 	};
 	const initial = function (items: HTMLElement[]) {
 		for (const selector of ['#continue-voyage', '#prepare', '.branch.plotted', '.branch', '.fit-tabs [aria-pressed=true]', '#mounts [aria-pressed=true]', '.inspector-content button', '#close-inspector', '#cycle-target', '#open-radar']) {
@@ -200,7 +203,7 @@ const createNavigation = function (root: HTMLElement, signal: AbortSignal) {
 	};
 	const scroll = function (amount: number) {
 		const panels = [...root.querySelectorAll<HTMLElement>(scrollPanels)];
-		const panel = panels.find(visible);
+		const panel = panels.find(visibleControl);
 		if (panel) panel.scrollTop += amount * Math.max(500, panel.clientHeight);
 	};
 	const input = function (mode: 'keyboard' | 'mouse' | 'pad' | 'touch') {
@@ -212,7 +215,8 @@ const createNavigation = function (root: HTMLElement, signal: AbortSignal) {
 	window.addEventListener('keydown', function (event) {
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
 		input('keyboard');
-		if (event.defaultPrevented || event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return;
+		if (event.defaultPrevented || event.target instanceof HTMLSelectElement) return;
+		if (event.target instanceof HTMLInputElement && event.target.type !== 'range') return;
 		if (event.target instanceof HTMLCanvasElement && event.target.classList.contains('placing-field')) return;
 		const direction = event.key === 'ArrowDown' ? 'down' : event.key === 'ArrowUp' ? 'up'
 			: event.key === 'ArrowRight' ? 'right' : event.key === 'ArrowLeft' ? 'left' : undefined;
@@ -225,8 +229,9 @@ export const createControllerUI = function (root: HTMLElement, commands: Control
 	const createPad = function () { return { edges: createButtonEdges(), camera: createCameraInput(), navigate: createNavigationInput(), scrolling: false }; };
 	const pads = new Map<number, ReturnType<typeof createPad>>();
 	let focused = document.hasFocus();
+	let activePad: number | undefined;
 	let lastPoll: number | undefined;
-	const reset = function () { pads.clear(); lastPoll = undefined; };
+	const reset = function () { pads.clear(); activePad = undefined; lastPoll = undefined; };
 	window.addEventListener('blur', function () { focused = false; reset(); }, { signal });
 	window.addEventListener('focus', function () { focused = true; reset(); }, { signal });
 	document.addEventListener('visibilitychange', reset, { signal });
@@ -249,7 +254,7 @@ export const createControllerUI = function (root: HTMLElement, commands: Control
 				if (!input) { input = createPad(); pads.set(pad.index, input); }
 				const pressed = input.edges.read(pad.buttons.map(function (button) { return button.pressed; }));
 				const direction = input.navigate(pad.buttons, pad.axes, now);
-				if (direction || pressed.length) navigation.input('pad');
+				if (direction || pressed.length) { activePad = pad.index; navigation.input('pad'); }
 				// One command per poll avoids a simultaneous close and activation leaking into battle.
 				if (pressed.includes(9)) commands.pause();
 				else if (pressed.includes(1)) commands.back();
@@ -269,11 +274,15 @@ export const createControllerUI = function (root: HTMLElement, commands: Control
 				const scroll = finiteAxis(pad.axes[3]);
 				if (cameraEnabled) input.scrolling = false;
 				else if (Math.abs(scroll) < 0.25) input.scrolling = true;
-				else if (input.scrolling) { navigation.input('pad'); navigation.scroll(scroll * dt); }
+				else if (input.scrolling) { activePad = pad.index; navigation.input('pad'); navigation.scroll(scroll * dt); }
 				if (!cameraMoved && (camera.horizontal !== 0 || camera.vertical !== 0 || camera.zoom !== 0)) {
-					navigation.input('pad');
+					activePad = pad.index; navigation.input('pad');
 					commands.camera?.(camera.horizontal, camera.vertical, camera.zoom, dt); cameraMoved = true;
 				}
+			}
+			if (activePad !== undefined && !connected.has(activePad)) {
+				activePad = undefined;
+				if (root.dataset['input'] === 'pad') commands.disconnected?.();
 			}
 			for (const index of pads.keys()) if (!connected.has(index)) pads.delete(index);
 		},

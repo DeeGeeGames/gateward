@@ -258,3 +258,22 @@
 	#game .emergency-row small { font-size:9px; }
 	#game #focus-lock { padding:4px; font-size:12px; }
 }
+
+#arrival-log small { flex-basis:100%; font-size:13px; }
+#battle-losses { color:#ffb28c; font-weight:bold; font-size:13px; margin-top:4px; }
+#game #mount-coverage { color:var(--mint); line-height:1.4; }
+#game[data-fitting=true] .route { display:none; }
+@media(max-width:500px) and (max-height:690px) {
+	#game[data-screen=fitting] .commands { top:max(44dvh, 174px); }
+	#game[data-screen=fitting] .sector>span { display:none; }
+}
+@media(min-width:501px) and (max-height:500px) {
+	#game[data-screen=running][data-inspector-open=false] { --deck:clamp(210px,35vw,315px); }
+	#game[data-screen=running] .message { font-size:11px; padding:4px; left:var(--left); right:auto; }
+	#game[data-screen=running] #combat-hint { padding:1px; font-size:11px; }
+	#game[data-screen=running] .command-cluster { grid-template-columns:1fr 1.8fr; }
+	#game[data-screen=running] #drive-strip { gap:2px; }
+	#game[data-screen=running] #drive-strip button,#game[data-screen=running] #cycle-target { font-size:11px; min-width:35px; }
+	#game[data-screen=running] .emergency-row { gap:3px; }
+	#game #battle-losses { font-size:11px; }
+}

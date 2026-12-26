@@ -1,3 +1,4 @@
+import { enemyName } from './enemy-config';
 import { createRadarCoverage } from './radar-coverage';
 import { createRadarTracker, radarPoint, RADAR_LONG_RANGE, RADAR_SHORT_RANGE, type RadarContact } from './radar-model';
 import { SENSOR_CONFIG, sensorRanges } from './sensors';
@@ -62,7 +63,7 @@ export const createRadar = function (host: HTMLElement, getState: () => State, a
 	actions.append(repair); footer.append(footerText, actions); surface.append(footer);
 	const markerNodes = new Map<string, SVGGElement>();
 	const selection = function () { return contacts.find(function (contact) { return selectedId !== undefined && contact.ids.includes(selectedId); }); };
-	const contactName = function (contact: RadarContact) { return contact.intel === 'classified' ? `${contact.kind} ${contact.ids[0]}` : 'Unclassified group'; };
+	const contactName = function (contact: RadarContact) { return contact.intel === 'classified' ? `${enemyName(contact.kind)} ${contact.ids[0]}` : 'Unclassified group'; };
 	const update = function () {
 		const state = getState(); contacts = tracker.observe(state);
 		if (host.hidden) return;

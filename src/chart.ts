@@ -105,7 +105,7 @@ export const chartFor = function (seed: number, veteran: boolean): readonly (rea
 					formation = 'Split attack · bombers to ' + other;
 					line('armored', 2 + region, 800, 690); line('bomber', 4, 860, -950); line('raider', 4, 1280, 50); break;
 				case 'carrier':
-					formation = 'Carrier to ' + flank + ' · focus it before launch';
+					formation = 'Carrier to ' + flank + ' · focus it in battle to cut fighter launches';
 					line('carrier', 1, 1440, 630); line('armored', 2, 900, -630); line('bomber', 3, 730, 800); break;
 				case 'ambush':
 					formation = 'Rear intercept · guard the stern';
@@ -133,7 +133,7 @@ export const chartFor = function (seed: number, veteran: boolean): readonly (rea
 				line(kind, 3 + region + Number(veteran), 620, -820, 18);
 				if (region === 2 || veteran) line('bomber', 3 + region, 570, 690, 26);
 			}
-			const scoutCue = route.belt ? beltHint(route.belt) : 'Move ships into the approach. Guns fire automatically.';
+			const scoutCue = route.belt ? beltHint(route.belt) : 'Try a forward frigate for early fire. Exposed ships can lose their guns.';
 			const reserve = threats.filter(function (t) { return t.delay; });
 			if (locks) formation += locks === 2 ? ' · Two gate locks' : ' · Gate lock on ' + other;
 			const scout = [formation + '.', scoutCue, locks ? 'Break locks before crossing or use Aegis.' : '', reserve.length ? 'Reserves at 18s on ' + other + (route.pattern === 'gate' ? ', flagship at 24s' : '') + (region === 2 || veteran ? ', then 26s on ' + flank : '') + '.' : ''].join(' ').trim();

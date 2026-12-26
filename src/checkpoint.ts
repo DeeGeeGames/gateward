@@ -172,7 +172,9 @@ const restoreEscorts = function (saved: Fleet, state: State): boolean {
 			state.escorts.push(entry);
 		}
 	}
-	return active.size === 0 && craftCount(state) <= 9;
+	// Preserve the v1 read limit for saves made mid-recall. Only individually
+	// docked members of returning wings remain in fighters at this point.
+	return active.size === 0 && craftCount(state) - fighters.size <= 9;
 };
 
 const validReports = function (saved: Fleet, state: State): boolean {

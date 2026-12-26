@@ -1,8 +1,8 @@
+import { describeCrossingLosses } from './trial-summary';
 import { beltHint } from './belts';
 import { LEGS, MODULES, REGIONS, regionFor, type Leg } from './chart';
 import { passageHadLosses, type State } from './simulation';
 import type { Voyage } from './voyage';
-import type { SaveStatus } from './voyage-storage';
 
 const node = function (id: string) {
 	const target = document.getElementById(id);
@@ -68,7 +68,7 @@ const drawMap = function (host: HTMLElement, voyage: Voyage, wave: number) {
 	host.replaceChildren(svg, labels);
 };
 
-export const renderChart = function (state: State, status: SaveStatus, choose: (branch: number) => void) {
+export const renderChart = function (state: State, choose: (branch: number) => void) {
 	const v = state.voyage;
 	if (!v) return;
 	const wave = state.wave;
@@ -79,18 +79,19 @@ export const renderChart = function (state: State, status: SaveStatus, choose: (
 	node('manifest').textContent = people(v.aboard) + ' aboard';
 	node('chart-hull').textContent = Math.ceil(state.hull) + ' hull';
 	node('chart-salvage').textContent = state.salvage + ' salvage';
-	node('chart-saved').textContent = status === 'saved' ? 'Local checkpoint saved' : status === 'conflict' ? 'Checkpoint changed in another tab · saving suspended' : 'Storage unavailable · keep this tab open';
 	node('chart-number').textContent = v.operation.difficulty + '   /   Chart ' + v.seed;
 	const report = state.convoy?.reports?.at(-1);
 	const previous = v.operation.passages[wave - 1];
 	const log = node('arrival-log');
 	if (report && previous) {
 		const losses = passageHadLosses(report);
-		const loss = [report.disabledPlatforms.length ? report.disabledPlatforms.map(function (i) { return 'P' + (i + 1); }).join(', ') + ' disabled' : '', report.weaponsLost ? report.weaponsLost + ' guns lost' : '', report.escortsLost ? report.escortsLost + ' escorts lost' : ''].filter(Boolean).join(' · ');
+		const loss = [report.disabledPlatforms.length ? report.disabledPlatforms.map(function (i) { return 'P' + (i + 1); }).join(', ') + ' disabled' : '', report.weaponsLost ? report.weaponsLost + (report.weaponsLost === 1 ? ' gun lost' : ' guns lost') : '', report.escortsLost ? report.escortsLost + (report.escortsLost === 1 ? ' escort lost' : ' escorts lost') : ''].filter(Boolean).join(' · ');
+		const crossingLosses = describeCrossingLosses(state.convoy?.reports ?? []);
 		const rescue = previous.rescue ? people(previous.rescue) + ' boarded' : '';
 		log.replaceChildren(item('strong', previous.name + (losses ? ' · ' + loss : ' · Intact'), losses ? 'loss' : ''), item('span', [
 			rescue, '+' + (report.recoverySalvage + report.salvageEarned) + ' salvage', '+' + Math.ceil(report.recoveryHull) + ' hull',
 		].filter(Boolean).join('  /  ')));
+		if (crossingLosses) log.append(item('small', 'Voyage so far · ' + crossingLosses, 'loss'));
 	} else {
 		log.replaceChildren(item('span', 'The fleet steers and fires automatically. Fit your convoy, launch, and keep the ark alive for 45 seconds.'));
 	}

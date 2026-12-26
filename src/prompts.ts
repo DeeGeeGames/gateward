@@ -2,8 +2,8 @@ type Surface = 'home' | 'chart' | 'plotted' | 'context' | 'paused' | 'radar' | '
 
 export const createPrompts = function (host: HTMLElement) {
 	let previous = '';
-	return function (surface: Surface, pad: boolean, panel: boolean, voyage: boolean, lock: boolean) {
-		const key = [surface, pad, panel, voyage, lock].join('/');
+	return function (surface: Surface, pad: boolean, panel: boolean, voyage: boolean, lock: boolean, cruise: boolean, canTarget: boolean) {
+		const key = [surface, pad, panel, voyage, lock, cruise, canTarget].join('/');
 		if (previous === key) return;
 		previous = key;
 		const prompts: HTMLElement[] = [];
@@ -32,15 +32,17 @@ export const createPrompts = function (host: HTMLElement) {
 				if (surface === 'fit') {
 					add('X', 'L', 'Launch');
 					if (voyage) add('', 'M', 'Chart');
+				} else if (cruise) {
+					add('', 'V', 'Cruise');
 				} else {
 					add('X', 'Q', 'Aegis');
 					if (lock) add('L3', 'P', 'Lock');
 					if (voyage) add('R3', 'X', 'Overdrive');
-					add('', 'N', 'Next target');
+					if (canTarget) add('', 'N', 'Next target');
 				}
 				add('', 'T', 'Radar');
 				if (panel) add('B', 'Esc', 'Close');
-				else add('Y', 'F', 'Systems');
+				else add('Y', 'F', pad ? 'Systems' : 'Fit');
 				add('RS', '', panel ? 'Scroll' : 'Orbit');
 				break;
 			case 'context':

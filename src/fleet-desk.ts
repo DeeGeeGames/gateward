@@ -103,5 +103,9 @@ export const createFleetDesk = function (host: HTMLElement, getState: () => Stat
 			button.disabled = !plan.changes.length || state.salvage < plan.cost;
 		}
 	};
-	return { show, update };
+	return {
+		show, update,
+		inFormation: function () { return section.dataset['panel'] === 'Formation'; },
+		showsScout: function () { return section.dataset['panel'] !== 'Supplies'; },
+	};
 };

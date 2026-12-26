@@ -55,7 +55,7 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,su
 .overlay { background:#050d14b8; backdrop-filter:blur(3px); }
 .panel { border-radius:4px; border-color:#4c646b; background:linear-gradient(145deg,#192c34,#0b1821); }
 .panel h2 { color:#eeeadd; letter-spacing:-.04em; }
-#game[data-screen="briefing"] > :not(#brief):not(.layout):not(#error):not(#prompts) { visibility:hidden; }
+#game[data-screen="briefing"] > :not(#brief):not(.layout):not(#error):not(#prompts):not(#pause-panel) { visibility:hidden; }
 #game[data-screen="briefing"] .tactical-labels,#game[data-screen="briefing"] .sector,#game[data-screen="briefing"] .field-bottom,#game[data-screen="briefing"] .message { visibility:hidden; }
 .settings-group { margin:24px 0; }
 .settings-group h3 { font-size:12px; text-transform:uppercase; letter-spacing:.1em; color:var(--gold); }
