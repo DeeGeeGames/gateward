@@ -1,3 +1,5 @@
+import { chargingBattery, inFlight, sortiePose } from './blockade';
+import { FORMATION_SLOTS } from './formation';
 import { enemyName } from './enemy-config';
 import { createRadarCoverage } from './radar-coverage';
 import { createRadarTracker, radarPoint, RADAR_LONG_RANGE, RADAR_SHORT_RANGE, type RadarContact } from './radar-model';
@@ -34,7 +36,7 @@ export const createRadar = function (host: HTMLElement, getState: () => State, a
 	const markers = svgNode('g'); const allies = svgNode('g'); const ship = svgNode('path'); ship.setAttribute('d', 'M220 208L225 226L220 222L215 226Z'); ship.classList.add('radar-ally');
 	const axes = svgNode('path'); axes.setAttribute('d', 'M40 220H400 M220 40V400'); axes.classList.add('radar-axis');
 	svg.append(rings, axes, noCoverage, coverage, allies, markers, ship); scope.append(svg);
-	const legend = node('p', 'radar-legend'); legend.append(node('span', 'radar-unknown', '◇ Unclassified group'), node('span', 'radar-hostile', '▲ Hostile'), node('span', 'radar-friendly', '● Friendly'), node('span', '', '◌ Last known'), node('span', '', '╱ Sector boundary'));
+	const legend = node('p', 'radar-legend'); legend.append(node('span', 'radar-unknown', '◇ Unclassified group'), node('span', 'radar-hostile', '▲ Hostile'), node('span', 'radar-friendly', '● Friendly'), node('span', 'radar-hostile', '■ Battery'), node('span', '', '◌ Last known'), node('span', '', '╱ Sector boundary'));
 	scope.append(legend); const notice = node('p', 'radar-notice'); scope.append(notice);
 	const sidebar = node('aside', 'radar-detail'); sidebar.setAttribute('aria-label', 'Tactical orders');
 	const detail = node('div', 'radar-contact-panel'); detail.id = 'radar-contact-panel'; detail.hidden = true;
@@ -74,7 +76,8 @@ export const createRadar = function (host: HTMLElement, getState: () => State, a
 		const selected = selection();
 		text(live, state.paused ? 'Ⅱ PAUSED' : state.status === 'fitting' ? 'FITTING' : '● LIVE');
 		text(vitals, `HULL ${Math.ceil(state.hull)} / ${MAX_HULL}   ·   SHIELD ${Math.ceil(state.systems.shield.charge)} / ${state.systems.shield.capacity}   ·   ARRAY ${Math.ceil(state.systems.sensors.integrity)}%   ·   SALVAGE ${Math.floor(state.salvage)}`);
-		text(heading, short ? 'Short range · combat detail' : 'Long range · early warning'); longButton.setAttribute('aria-pressed', String(!short)); shortButton.setAttribute('aria-pressed', String(short));
+		const active = chargingBattery(state);
+		text(heading, active ? `${active.kind.toUpperCase()} · ${Math.ceil(active.fires - state.time)}s · ${active.sortie ? 'Strike inbound' : 'Back to order strike'}` : short ? 'Short range · combat detail' : 'Long range · early warning'); longButton.setAttribute('aria-pressed', String(!short)); shortButton.setAttribute('aria-pressed', String(short));
 		const ringKey = `${max}/${ranges.detection}`;
 		if (rings.getAttribute('data-scale') !== ringKey) {
 			rings.setAttribute('data-scale', ringKey); rings.replaceChildren();
@@ -85,7 +88,7 @@ export const createRadar = function (host: HTMLElement, getState: () => State, a
 		noCoverage.setAttribute('r', String((180 + reach) / 2)); noCoverage.setAttribute('stroke-width', String(180 - reach));
 		const mount = state.mounts[callbacks.selectedMount()];
 		coverage.setAttribute('d', '');
-		if (short && !detail.hidden && mount?.weapon) {
+		if (short && !detail.hidden && mount?.weapon && (mount.platform === undefined || !inFlight(state, mount.platform))) {
 			const zone = coverageFor(state, mount); const at = radarPoint(state, worldPoint(state, mount), max);
 			const arc = Array.from({ length: 33 }, function (_, i) { const angle = zone.center - zone.arc / 2 + zone.arc * i / 32; return radarPoint(state, worldPoint(state, { x: mount.x + Math.cos(angle) * zone.range, y: mount.y + Math.sin(angle) * zone.range }), max); });
 			coverage.setAttribute('d', `M${at.x} ${at.y}${arc.map(function (point) { return `L${point.x} ${point.y}`; }).join('')}Z`);
@@ -100,6 +103,20 @@ export const createRadar = function (host: HTMLElement, getState: () => State, a
 			marker.querySelector('path')?.setAttribute('d', contact.intel === 'classified' ? 'M0 -6L6 5H-6Z' : 'M0 -6L6 0L0 6L-6 0Z');
 		}
 		allies.replaceChildren();
+		for (const platform of state.convoy?.platforms ?? []) {
+			if (platform.hp <= 0) continue;
+			const at = worldPoint(state, sortiePose(state, platform) ?? FORMATION_SLOTS[platform.slot]);
+			if (distance(at, state) > max) continue;
+			const icon = svgNode('path'), point = radarPoint(state, at, max);
+			icon.setAttribute('transform', `translate(${point.x} ${point.y})`);
+			icon.setAttribute('d', 'M0 -6L4 4L0 2L-4 4Z'); icon.classList.add('radar-ally'); allies.append(icon);
+		}
+		for (const gun of state.blockade?.batteries ?? []) {
+			if (gun.outcome || distance(gun, state) > max) continue;
+			const icon = svgNode('path'), point = radarPoint(state, gun, max);
+			icon.setAttribute('transform', `translate(${point.x} ${point.y})`);
+			icon.setAttribute('d', 'M-5 -5H5V5H-5Z'); icon.setAttribute('fill', gun === active ? '#ff9476' : '#dcac83'); allies.append(icon);
+		}
 		for (const escort of state.escorts) if (escort.hp > 0 && distance(escort, state) <= max) { const point = radarPoint(state, escort, max); const icon = svgNode('circle'); icon.setAttribute('cx', String(point.x)); icon.setAttribute('cy', String(point.y)); icon.setAttribute('r', '3'); icon.classList.add('radar-ally'); allies.append(icon); }
 		const options = visible.map(function (contact) { return `${contact.key}/${contactName(contact)}/${contact.age > 0}`; }).join('|');
 		if (selector.dataset['options'] !== options) { selector.dataset['options'] = options; selector.replaceChildren(); for (const contact of visible) { const option = node('option', '', `${contactName(contact)} · ${Math.round(contact.bearing)}°${contact.age > 0 ? ' · last known' : ''}`); option.value = contact.key; selector.append(option); } }

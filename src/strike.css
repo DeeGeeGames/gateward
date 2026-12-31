@@ -1,0 +1,60 @@
+#strike {
+	--signal:var(--gold);
+	grid-column:1/-1; min-width:0; padding:8px;
+	background:linear-gradient(105deg,#282728,#112632);
+	border-left:3px solid var(--signal);
+}
+#strike[data-status=urgent] { --signal:#ffab89; background:linear-gradient(105deg,#492826,#232329); }
+#strike[data-status=safe] { --signal:var(--mint); background:#133134; }
+#strike[data-status=idle] { --signal:#bbd5dd; background:#102531; }
+#strike>div:first-child { display:flex; gap:4px; align-items:baseline; justify-content:space-between; color:var(--signal); font-size:16px; }
+#strike strong { font:700 16px ui-monospace,monospace; }
+#strike p { font-size:14px; margin:6px 0; line-height:1.25; color:#e4ebec; }
+.battery-line { display:flex; gap:4px; margin-top:6px; }
+.battery-line span { flex:1; padding:3px 0; font:11px monospace; letter-spacing:.06em; text-align:center; text-transform:uppercase; background:#243641; color:#bccbd3; }
+.battery-line [data-status=broken],.battery-line [data-status=shielded] { background:#1e4844; color:var(--mint); }
+.battery-line [data-status=broken] { text-decoration:line-through; }
+.battery-line [data-status=lost] { text-decoration:line-through; opacity:.65; }
+.battery-line [data-status=hit] { color:#ffa887; background:#4c2a27; }
+.battery-line [data-status=active] { background:var(--signal); color:#0a1b24; font-weight:bold; }
+.strike-ships { display:flex; gap:5px; overflow-x:auto; scrollbar-width:thin; }
+#strike button {
+	display:flex; gap:4px 7px; flex:1 0 100px; flex-wrap:wrap; justify-content:center; align-items:center;
+	position:relative; padding:5px; min-height:46px; background:#224453; border-color:#81b7b9;
+	font-size:14px; color:#f6f5ec; line-height:1.1;
+}
+#strike button:enabled:hover { background:#386271; }
+#strike button:disabled { opacity:1; background:#10202a; color:#afc4cc; border-color:#304751; }
+#strike button i { height:3px; width:100%; background:#84d6c5; position:absolute; left:0; bottom:0; transform-origin:left; }
+#strike button span { font:13px monospace; color:var(--mint); }
+#strike button:disabled span { color:inherit; }
+#strike kbd { border:1px solid #7ca2a8; padding:2px 4px; color:var(--mint); border-radius:3px; font:12px monospace; }
+#game[data-input=touch] #strike kbd { display:none; }
+#game[data-input=pad] #strike kbd { border-radius:18px; }
+#battery-plan { font-size:13px; color:var(--gold); line-height:1.4; margin:0 0 8px; }
+#game [data-panel=Supplies] #battery-plan { display:none; }
+.branch .battery-plan { font:13px/1.5 monospace; color:#b8e7df; }
+@media(max-width:1100px), (max-height:720px) {
+	#strike { padding:5px; }
+	#strike>div:first-child,#strike strong { font-size:14px; }
+	#strike p,#strike button,#strike button span,#battery-plan { font-size:12px; }
+	#strike p { margin:4px 0; }
+	#strike button { min-height:44px; gap:3px 5px; flex-basis:88px; }
+	.battery-line { margin-top:4px; }
+	.battery-line span { font-size:10px; }
+}
+@media(max-height:500px), (max-width:365px) {
+	#strike>div:first-child,#strike strong { font-size:12px; }
+	#strike p,#strike button span { font-size:11px; }
+	#strike button { padding:3px; }
+	#strike .battery-line { display:none; }
+}
+@media(max-height:500px) and (min-width:501px) {
+	#game[data-screen=running]:has(#strike:not([hidden])) #combat-hint:not(.alert),
+	#game[data-screen=running]:has(#strike:not([hidden])) .message { display:none; }
+}
+#battery-plan:empty { display:none; }
+@media(max-width:500px) and (max-height:690px) {
+	#game[data-screen=running]:has(#strike:not([hidden])) .message { display:none; }
+}
+#rearm-ship { order:-2; width:100%; margin:0 0 8px; background:#214451; color:var(--mint); font-size:13px; }

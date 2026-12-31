@@ -1,10 +1,12 @@
+import { planBlockade } from './blockade';
+import { batteryForecast } from './strike-panel';
 import { enemyName } from './enemy-config';
 import { DOCTRINE_IDS, DOCTRINES, type DoctrineId } from './doctrines';
 import { OPERATION_IDS, OPERATIONS, type OperationId, type Passage } from './operations';
 import { operationRecord } from './operation-record';
 import { chooseRefitSupport, REFIT_SUPPORT_IDS, REFIT_SUPPORT, refitSupportReason } from './refit-support';
 import { SCOUT_MARKERS } from './scout-overlay';
-import { passagesFor, type EnemyKind, type State } from './simulation';
+import { build, passagesFor, WEAPONS, type EnemyKind, type State } from './simulation';
 
 const node = function (id: string): HTMLElement {
 	const element = document.getElementById(id);
@@ -92,6 +94,23 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 	const battlefieldScout = node('battlefield-scout');
 	const scoutSummary = node('scout-summary');
 	const scoutKeyItems = node('scout-key');
+	const plan = node('battery-plan');
+	const rearm = document.createElement('button');
+	rearm.type = 'button'; rearm.id = 'rearm-ship'; rearm.hidden = true;
+	plan.before(rearm);
+	const unarmedShips = function (state: State) {
+		return state.convoy?.platforms.filter(function (ship) {
+			return !state.mounts.some(function (mount) { return mount.platform === ship.id && mount.weapon; });
+		}) ?? [];
+	};
+	rearm.addEventListener('click', function () {
+		order(function () {
+			const state = getState();
+			const ship = unarmedShips(state)[0];
+			if (!ship) return false;
+			return build(state, state.mounts.findIndex(function (mount) { return mount.platform === ship.id; }), 'flak');
+		});
+	}, options);
 	const scoutDetail = node('passage-scout');
 	const update = function (showingScoutDetail: boolean) {
 		const state = getState();
@@ -99,7 +118,15 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 		const index = Math.min(passages.length - 1, state.status === 'fitting' ? state.wave : state.wave - 1);
 		const passage = passages[index];
 		const fitted = state.mounts.filter(function (mount) { return mount.weapon; }).length;
-		const emptyShips = state.convoy?.platforms.filter(function (platform) { return !state.mounts.some(function (mount) { return mount.platform === platform.id && mount.weapon; }); }).length ?? 0;
+		const unarmed = unarmedShips(state);
+		const emptyShips = unarmed.length;
+		const ship = unarmed[0];
+		rearm.hidden = !ship || state.status !== 'fitting' || !planBlockade(state, index).length;
+		if (ship && !rearm.hidden) {
+			const text = `Arm P${ship.id + 1} for strikes · Flak · ${WEAPONS.flak.cost} salvage`;
+			if (rearm.textContent !== text) rearm.textContent = text;
+			rearm.disabled = state.salvage < WEAPONS.flak.cost;
+		}
 		const readiness = `${fitted} GUNS FITTED / ${state.convoy?.platforms.length ?? 0} SHIPS${emptyShips ? ` / ${emptyShips} UNARMED` : ''}`;
 		if (readiness !== readinessKey) { node('build-readiness').textContent = readiness; readinessKey = readiness; }
 		const key = `${state.voyage?.seed ?? state.convoy?.operation}/${index}/${passage?.name}`;
@@ -114,9 +141,15 @@ export const createDemoUI = function (getState: () => State, chooseOperation: (i
 		}
 		const showScout = state.status === 'fitting' && !!state.convoy && !!passage;
 		battlefieldScout.hidden = scoutDetail.hidden = !showScout;
-		const scoutView = key + '/' + showingScoutDetail;
+		const scoutView = key + '/' + showingScoutDetail + '/' + readiness + '/' + state.voyage?.veteran;
+		plan.hidden = !showScout;
 		if (showScout && passage && scoutView !== scoutKey) {
 			scoutKey = scoutView;
+			const forecast = batteryForecast(state);
+			const ships = state.convoy?.platforms.length ?? 0;
+			const advice = emptyShips ? 'Arm each ship to strike.' : ships < planBlockade(state, index).length
+				? 'More batteries than ships. Build in Formation or time Aegis.' : 'One strike per armed ship.';
+			plan.textContent = forecast ? forecast + ' · ' + advice : '';
 			const groups = new Map<EnemyKind, number>();
 			for (const threat of passage.threats) if (!threat.delay) groups.set(threat.kind, (groups.get(threat.kind) ?? 0) + 1);
 			scoutSummary.textContent = showingScoutDetail ? 'Select a ship to move or refit it. Drag to orbit.'

@@ -5,8 +5,8 @@ const text = function (node: Element, value: string) { if (node.textContent !== 
 const labelFor = function (priority: CoveragePriority) { return priority[0]?.toUpperCase() + priority.slice(1); };
 export const createRadarCoverage = function (root: HTMLElement, svg: SVGSVGElement | undefined, getState: () => State, available: () => boolean, show: () => void, signal: AbortSignal) {
 	let selected: Sector = 'port';
-	const heading = document.createElement('h3'); heading.textContent = 'Escort coverage';
-	const intro = document.createElement('p'); intro.className = 'radar-explanation'; intro.textContent = 'Set priorities. Escorts choose their own patrol and intercept positions.';
+	const heading = document.createElement('h3'); heading.textContent = 'Bay escort coverage';
+	const intro = document.createElement('p'); intro.className = 'radar-explanation'; intro.textContent = 'Set patrol priorities for Bay fighters and guardians. Formation ships hold separate stations.';
 	const rows = document.createElement('div'); rows.className = 'radar-coverage-rows';
 	const status = document.createElement('p'); status.className = 'radar-coverage-status'; status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
 	const override = document.createElement('p'); override.id = `${root.id || 'radar'}-coverage-override`; override.className = 'radar-explanation';

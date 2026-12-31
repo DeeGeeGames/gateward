@@ -10,6 +10,7 @@ export const canCruise = function (state: State): boolean {
 	// Use the simulation, including unobserved enemies and pending arrivals.
 	// Leave the final combat tick to settle payouts and expire every shot.
 	return state.convoy !== undefined && state.status === 'running' && state.hull > 0 && state.focused && !state.paused
+		&& !state.blockade?.batteries.some(function (gun) { return (!gun.outcome && gun.opens - state.time < 1) || (gun.sortie && gun.sortie.home > state.time); })
 		&& !beltPending(state) && state.enemies.length === 0 && state.arrivals.length === 0 && state.shots.length === 0;
 };
 

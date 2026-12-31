@@ -2,8 +2,8 @@ type Surface = 'home' | 'chart' | 'plotted' | 'context' | 'paused' | 'radar' | '
 
 export const createPrompts = function (host: HTMLElement) {
 	let previous = '';
-	return function (surface: Surface, pad: boolean, panel: boolean, voyage: boolean, lock: boolean, cruise: boolean, canTarget: boolean) {
-		const key = [surface, pad, panel, voyage, lock, cruise, canTarget].join('/');
+	return function (surface: Surface, pad: boolean, panel: boolean, voyage: boolean, lock: boolean, cruise: boolean, canTarget: boolean, strikes: 'sections' | 'waiting' | 'first' | 'second' | 'both') {
+		const key = [surface, pad, panel, voyage, lock, cruise, canTarget, strikes].join('/');
 		if (previous === key) return;
 		previous = key;
 		const prompts: HTMLElement[] = [];
@@ -28,7 +28,10 @@ export const createPrompts = function (host: HTMLElement) {
 				break;
 			case 'fit':
 			case 'battle':
-				add('LB / RB', '', 'Sections');
+				if (strikes === 'both') add('LB / RB', 'A / D', 'Strike P1 / P2');
+				if (strikes === 'first') add('LB', 'A', 'Strike P1');
+				if (strikes === 'second') add('RB', 'D', 'Strike P2');
+				if (strikes === 'sections') add('LB / RB', '', 'Sections');
 				if (surface === 'fit') {
 					add('X', 'L', 'Launch');
 					if (voyage) add('', 'M', 'Chart');
@@ -41,7 +44,7 @@ export const createPrompts = function (host: HTMLElement) {
 					if (canTarget) add('', 'N', 'Next target');
 				}
 				add('', 'T', 'Radar');
-				if (panel) add('B', 'Esc', 'Close');
+				if (panel) add('B', 'Esc', 'Back');
 				else add('Y', 'F', pad ? 'Systems' : 'Fit');
 				add('RS', '', panel ? 'Scroll' : 'Orbit');
 				break;

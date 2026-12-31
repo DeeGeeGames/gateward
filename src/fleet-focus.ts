@@ -1,3 +1,4 @@
+import { sortiePose } from './blockade';
 import { FORMATION_SLOTS, HULLS } from './formation';
 import { DECK_HEIGHT, FLIGHT_HEIGHT } from './ship-config';
 import { worldPoint } from './space';
@@ -17,7 +18,8 @@ export const fleetShips = function (state: State): readonly FleetShip[] {
 	for (const platform of state.convoy?.platforms ?? []) {
 		if (platform.hp <= 0) continue;
 		const hull = HULLS[platform.hull];
-		ships.push({ id: `platform:${platform.id}`, name: `P${platform.id + 1} ${hull.name}`, detail: `${FORMATION_SLOTS[platform.slot].label} · ${Math.ceil(platform.hp)} / ${hull.hp} hull`, point: worldPoint(state, FORMATION_SLOTS[platform.slot]), elevation: DECK_HEIGHT - 15 });
+		const pose = sortiePose(state, platform);
+		ships.push({ id: `platform:${platform.id}`, name: `P${platform.id + 1} ${hull.name}`, detail: `${pose ? 'On strike' : FORMATION_SLOTS[platform.slot].label} · ${Math.ceil(platform.hp)} / ${hull.hp} hull`, point: worldPoint(state, pose ?? FORMATION_SLOTS[platform.slot]), elevation: DECK_HEIGHT - 15 + (pose?.lift ?? 0) });
 	}
 	const escorts = new Map<number, Escort>();
 	for (const wing of state.wings) for (const craft of wing.craft) escorts.set(craft.id, craft);

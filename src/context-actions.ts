@@ -113,7 +113,7 @@ export const createContextActions = function (root: HTMLElement, commands: Comma
 			title = ship.name; description = ship.detail;
 			if (id === 'ark') {
 				const crews = state.repairs['hull'] ?? 0; const used = Object.values(state.repairs).reduce(function (sum, n) { return sum + n; }, 0);
-				add('repair', crews ? 'Release hull crews' : 'Repair hull', function () { commands.order(function () { return repair(commands.state()); }); }, !crews && (state.hull >= MAX_HULL || used >= REPAIR_CREWS));
+				add('repair', crews ? 'Release hull crews' : 'Repair hull', function () { commands.order(function () { return repair(commands.state()); }); }, !crews && (state.blockade?.hullPlating === 0 || state.hull >= MAX_HULL || used >= REPAIR_CREWS));
 				add('pulse', 'Aegis pulse', function () { commands.order(function () { return pulse(commands.state()); }); }, fitting || state.pulseCooldown > 0);
 			}
 			add('scramble', 'Scramble all', function () { commands.order(function () { return scrambleAll(commands.state()); }); }, fitting || state.fightersScrambled || !state.wings.some(function (w) { return w.craft.some(function (c) { return c.hp > 0; }); }));

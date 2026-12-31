@@ -1,3 +1,4 @@
+import { inFlight } from './blockade';
 import { damagePlatform } from './platform-damage';
 import { FORMATION_SLOTS, type Formation } from './formation';
 import type { State } from './simulation';
@@ -60,7 +61,8 @@ const nextCrossing = function (state: State, belt: Belt): number {
 	for (const platform of state.convoy?.platforms ?? []) {
 		if (platform.hp <= 0) continue;
 		const x = crossingX(belt, platform.slot);
-		if (x > state.ark.x && x < next) next = x;
+		const crossingTime = state.time + (x - state.ark.x) / (state.ark.speed || passageLength / 45);
+		if (x > state.ark.x && x < next && !inFlight(state, platform.id, crossingTime)) next = x;
 	}
 	return next;
 };
@@ -106,7 +108,7 @@ export const advanceBelt = function (state: State, previousX: number): void {
 	for (const platform of convoy.platforms) {
 		if (platform.hp <= 0) continue;
 		const x = crossingX(belt, platform.slot);
-		if (previousX >= x || x > state.ark.x) continue;
+		if (previousX >= x || x > state.ark.x || inFlight(state, platform.id)) continue;
 		const y = FORMATION_SLOTS[platform.slot].y;
 		if (belt.salvage) {
 			state.salvage += payout;

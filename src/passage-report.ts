@@ -1,8 +1,10 @@
+import { batterySummary } from './strike-panel';
 import { REFIT_SUPPORT } from './refit-support';
 import { passageHadLosses, WEAPONS, type PassageReport, type WeaponActivity, type WeaponIdleReason } from './simulation';
 
 const shipName = function (platform: number | undefined) { return platform === undefined ? 'Ark' : `P${platform + 1}`; };
 const idleLabels: readonly [WeaponIdleReason, string][] = [
+	['sortie', 'on a battery strike'],
 	['arc', 'with contacts in range, all outside the outward arc'],
 	['range', 'with detected contacts, all beyond weapon range'],
 	['turning', 'turning to the firing solution'],
@@ -39,7 +41,8 @@ export const passageTakeaways = function (report: PassageReport, idle: readonly 
 			const total = guns.reduce(function (sum, gun) { return sum + (gun.idleSeconds?.[reason] ?? 0); }, 0);
 			if (total > longest) { longest = total; mainReason = reason; }
 		}
-		if (mainReason === 'arc') takeaways.push(platform === undefined
+		if (mainReason === 'sortie') takeaways.push(`${ship} · Left formation to destroy a battery.`);
+		else if (mainReason === 'arc') takeaways.push(platform === undefined
 			? 'Ark · An idle gun had contacts in range outside its arc. Fit guns on the side facing the next scouted approach.'
 			: `${ship} · An idle gun had contacts in range outside its arc. Try a slot facing the next scouted approach.`);
 		else if (mainReason === 'range') takeaways.push(`${ship} · An idle gun had contacts beyond its reach. Try a longer-range fit.`);
@@ -71,6 +74,11 @@ export const renderPassageReports = function (root: HTMLElement, reports: readon
 		if (report.escortsLost > 0) casualties.push(`${report.escortsLost} escort craft lost.`);
 		losses.textContent = casualties.join(' ') || 'All platforms and escort craft remained operational.';
 		card.append(title, stats, losses);
+		if (report.blockade) {
+			const row = document.createElement('p');
+			row.textContent = batterySummary(report.blockade);
+			card.append(row);
+		}
 		const activity = report.weaponActivity ?? [];
 		const idle = activity.filter(function (gun) { return gun.shots === 0 && gun.beamSeconds === 0; });
 		if (activity.length > 0) {

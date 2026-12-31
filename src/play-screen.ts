@@ -1,3 +1,4 @@
+import { inFlight } from './blockade';
 import { enemyName } from './enemy-config';
 import { contactIntel } from './sensors';
 import { covered, coverageFor, distance, type State } from './simulation';
@@ -9,6 +10,7 @@ export const priorityCoverage = function (state: State, selected: number): strin
 	const mount = state.mounts[selected];
 	if (!target || !mount?.weapon || contactIntel(state, target) === 'unseen') return '';
 	const name = `Mount ${selected + 1}`;
+	if (mount.platform !== undefined && inFlight(state, mount.platform)) return `${name} is away on a battery strike.`;
 	if (distance(mountWorld(state, mount), target) > coverageFor(state, mount).range + 1e-8) return `${name}: priority outside range.`;
 	return covered(state, mount, target) ? `${name}: priority within range and coverage; turret must turn before firing.` : `${name}: priority outside firing arc; other eligible weapons may engage.`;
 };

@@ -2,7 +2,7 @@ import { FORMATION_SLOTS, HULLS } from './formation';
 import type { Platform, State } from './simulation';
 import { DECK_ALTITUDE, worldPoint } from './space';
 
-export const damagePlatform = function (state: State, platform: Platform, damage: number, cause: 'plasma' | 'enemy fire') {
+export const damagePlatform = function (state: State, platform: Platform, damage: number, cause: 'plasma' | 'enemy fire' | 'flak battery') {
 	if (platform.hp <= 0) return;
 	platform.hp = Math.max(0, platform.hp - damage);
 	if (platform.hp > 0) return;

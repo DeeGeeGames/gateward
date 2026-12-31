@@ -20,6 +20,7 @@ for (const id of OPERATION_IDS) {
 			expect(journeyFor(state).speed).toBeCloseTo(ROUTE_LENGTH / (PASSAGES.length * PASSAGE_SECONDS));
 			// Isolate route timing and refit transitions from combat balance.
 			state.enemies = [];
+			delete state.blockade;
 			for (let tick = 0; tick < PASSAGE_SECONDS * 20; tick++) step(state, 0.05);
 			expect(state.status).toBe(index === passages.length - 1 ? 'won' : 'fitting');
 			expect(state.convoy?.reports).toHaveLength(index + 1);

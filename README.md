@@ -1,8 +1,8 @@
 # Gateward
 
 [Play Gateward](https://gateward.deegeegames.com/), a browser-only reverse tower
-defense game. Build a moving fortress, scout the next blockade, then watch the
-fleet fight its way through. Every refit is a chance to adjust the design.
+defense game. Scout the blockade, fit your ark and choose which ships will
+hold formation and which will fly out to destroy enemy batteries.
 
 ## The Last Crossing
 
@@ -20,10 +20,15 @@ more reserves and less automatic recovery.
   refit a whole ship or one side of the ark at full trade-in value. Matching
   guns keep their upgrades. Use Formation to build or swap ships. Place them
   in gold salvage lanes for 140 salvage per lane, or away from red plasma.
-- **Break the blockade.** Guns fire automatically. Select a target to focus
+- **Send a strike.** Each armed formation ship can destroy one charging
+  battery per passage. **A** sends P1 and **D** sends P2. Select any ship on
+  the strike panel by mouse, touch or controller. The chart lists firing times.
+  Formation previews flight times from the proposed station. The countdown
+  in combat is time to impact. Ships that cannot arrive in time stay home.
+- **Defend the ark.** Guns fire automatically. Select a target to focus
   eligible guns. **P** prioritizes the next gate lock. A live lock costs up to
   340 shield and hull at the crossing. **Q** triggers Aegis for five seconds,
-  reducing lock, surge and plasma damage by 80%. **X** spends 100 shield to
+  reducing battery, lock, surge and plasma damage by 80%. **X** spends 100 shield to
   increase firing rate by 80% for eight seconds, once per passage. Use the
   on-screen buttons for all these commands on touch or controller.
 - **Recover and adapt.** Standard grants 175 salvage and up to 80 hull at each
@@ -49,7 +54,15 @@ press **Launch passage**. At least one fitted gun is required. Building freezes
 all simulation time, travel, income, repairs, recharge and cooldowns. No enemies
 spawn until explicit launch.
 
-The shortest operation, **Kepler**, has three **45-second** combat passages.
+In The Last Crossing, Long Wake and Iron Crossing, fixed lances target the ark
+and flak batteries lock onto the nearest live formation ship, or the ark if none
+are left. When a ship sorties it stops defending its arc and flies above incoming
+fire, plasma and salvage. Fast corvettes can reach distant targets, while slower
+cruisers carry four guns that go quiet on a strike. Use the quick Arm button to
+fit a flak gun to an unarmed ship for 75 salvage. Weapons still trade at full value.
+
+The shortest operation, **Kepler**, is a gunnery drill with three **45-second**
+combat passages and no strike orders.
 
 1. **Port battery** introduces forward and flank coverage against port armor and a wide fighter screen.
 2. **Crossfire** brings three bombers to port and two armored ships to starboard. Players can shift a frigate toward the bombers or invest in the ark’s broadside guns.
@@ -125,8 +138,9 @@ hull repair crew; S does the same for sensors; I opens interdiction placement.
 
 On a **standard controller**, move with the D-pad or left stick. Press A to
 select and B to go back. View steps through controls in sequence. Bumpers
-switch modes on the title screen and cycle fitting sections and systems in
-play. Y toggles the last drawer. Start pauses. The right stick scrolls an open
+switch modes on the title screen and cycle fitting sections and systems with
+the drawer open. With the drawer closed during a blockade, LB sends P1 and RB
+sends P2 when a strike is available. Y toggles the last drawer. Start pauses. The right stick scrolls an open
 panel. Left and right adjust sliders and lists. Press **X** to launch from
 fitting or select Launch passage. A newly connected/refocused pad must release
 held buttons before issuing commands. Disconnecting the active controller
@@ -137,9 +151,12 @@ activate Overdrive.
 Escorts, radar coverage, reactor transfers, shields, repair crews, priority
 selection, Aegis and interdiction remain optional tools in their existing drawers.
 The core convoy automatically travels and fires without these orders. Four crews
-can repair ark hull/equipment during combat; they cannot repair platform hull.
+can repair ark hull and equipment during combat. They cannot repair formation
+ships. On blockade passages all crews share 240 points of hull plating.
+Assigning more crews speeds repairs. Plating replenishes at the next stop.
 When enemies, reserves, projectiles and pending hazards are clear, **Cruise
-to exit** accelerates the remaining passage. Press **V** or select the command
+to exit** accelerates the remaining passage. **Cruise to next battery** stops
+a second before the next charging window. Press **V** or select the command
 to start or stop cruising. Repairs, recharge and travel continue to use normal
 simulation ticks, and the next passage starts at the player's chosen speed.
 Pause, hidden document and focus loss suspend combat; restart and results keep
@@ -147,8 +164,9 @@ the existing lifecycle behavior. Sound, fullscreen and 2× speed remain in Menu.
 
 ## Validation and assumptions
 
-Simulation remains browser independent; Three.js and DOM display state and send
-orders. The convoy uses procedural turret visuals and distinct convoy
+ECSpresso 0.30.1 schedules bridge input, 60 Hz simulation ticks, passage
+transitions and rendering. The simulation runs independently of the browser.
+Three.js and the DOM display state and send orders. The convoy uses procedural turret visuals and distinct convoy
 spacecraft, without new external assets. Legacy combat fixtures retain their original
 rules so existing subsystem and weapon regression tests remain meaningful.
 
@@ -161,7 +179,7 @@ performance, speaker output, balance or owner acceptance.
 
 ## Passage debriefs
 
-The voyage chart opens at every stop. In short operations, Fit opens directly. A persistent
+The voyage chart opens at every stop. In short operations, Fit opens directly. Battery reports tally strikes, braced shots, direct hits, cancellations and fleet hull damage. A persistent
 report records ark hull before and after combat, destroyed hostiles, combat salvage,
 disabled platforms and lost weapons before automatic recovery occurs. Refit supply
 and actual hull recovery are listed separately. Combat salvage counts kill rewards and recovered wreckage,

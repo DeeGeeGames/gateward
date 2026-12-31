@@ -1,3 +1,4 @@
+import { batteryForecast, batterySummary } from './strike-panel';
 import { describeCrossingLosses } from './trial-summary';
 import { beltHint } from './belts';
 import { LEGS, MODULES, REGIONS, regionFor, type Leg } from './chart';
@@ -91,9 +92,10 @@ export const renderChart = function (state: State, choose: (branch: number) => v
 		log.replaceChildren(item('strong', previous.name + (losses ? ' · ' + loss : ' · Intact'), losses ? 'loss' : ''), item('span', [
 			rescue, '+' + (report.recoverySalvage + report.salvageEarned) + ' salvage', '+' + Math.ceil(report.recoveryHull) + ' hull',
 		].filter(Boolean).join('  /  ')));
+		if (report.blockade) log.append(item('small', batterySummary(report.blockade)));
 		if (crossingLosses) log.append(item('small', 'Voyage so far · ' + crossingLosses, 'loss'));
 	} else {
-		log.replaceChildren(item('span', 'The fleet steers and fires automatically. Fit your convoy, launch, and keep the ark alive for 45 seconds.'));
+		log.replaceChildren(item('span', 'Your crew steers and fires. Send a frigate to destroy a charging battery or time Aegis to take the hit. Each armed ship can strike once per passage.'));
 	}
 	const branches = node('branches');
 	branches.replaceChildren(...legs.map(function (leg, i) {
@@ -103,6 +105,7 @@ export const renderChart = function (state: State, choose: (branch: number) => v
 		if (legs.length > 1) route.append(item('b', (i === 0 ? 'A   /   ' : 'B   /   ') + leg.name));
 		route.append(item('span', leg.story, 'dispatch'), item('span', leg.formation, 'forecast'));
 		if (leg.belt) route.append(item('span', beltHint(leg.belt), 'forecast'));
+		route.append(item('span', batteryForecast(state, i), 'battery-plan'));
 		const prize = reward(leg);
 		if (prize) route.append(item('span', 'On arrival   ·   ' + prize, 'reward'));
 		route.append(item('strong', wave === 0 ? 'Prepare the fleet  →' : 'Refit for this course  →', 'plot'));

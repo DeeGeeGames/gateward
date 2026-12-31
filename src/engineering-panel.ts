@@ -88,9 +88,11 @@ export const createEngineeringPanel = function (host: HTMLElement, getState: () 
 			const mount = id.startsWith('mount:') ? state.mounts[Number(id.slice(6))] : undefined;
 			const cadence = mount?.weapon ? ` · ${(output.weaponRate * conditionMultiplier(target.integrity) * (1 + (mount.level - 1) * 0.12) / WEAPONS[mount.weapon].reload).toFixed(2)} shots/s` : '';
 			const rate = crews * (id === 'hull' ? 12 : 4);
-			const progress = rate > 0 ? ` · +${rate}/s · ${Math.ceil((target.maximum - target.integrity) / rate)}s to full` : '';
+			const supply = id === 'hull' ? state.blockade?.hullPlating : undefined;
+			const progress = supply !== undefined ? ` · ${Math.ceil(supply)} plating left${rate ? ' · +' + rate + '/s' : ''}`
+				: rate > 0 ? ` · +${rate}/s · ${Math.ceil((target.maximum - target.integrity) / rate)}s to full` : '';
 			text(detail, `${id === 'generator' ? 'Shield generator' : target.name}: ${Math.ceil(target.integrity)}/${target.maximum} · ${condition}${cadence} · ${crews} crews${progress}`);
-			for (const { button, delta } of buttons) button.disabled = !!hold || (delta < 0 ? crews === 0 : used >= REPAIR_CREWS || target.integrity >= target.maximum);
+			for (const { button, delta } of buttons) button.disabled = !!hold || (delta < 0 ? crews === 0 : supply === 0 || used >= REPAIR_CREWS || target.integrity >= target.maximum);
 		}
 		text(budget, `${allocation.engines + allocation.weapons + allocation.shields} / ${REACTOR_UNITS} units`);
 		for (const { channel, value } of rows) {
