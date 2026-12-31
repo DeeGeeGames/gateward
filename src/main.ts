@@ -1,3 +1,5 @@
+import { orderStrike, chargingBattery, passageSpeed } from './blockade';
+import { createStrikePanel } from './strike-panel';
 import ECSpresso from 'ecspresso';
 import { openingCoverage } from './scout-overlay';
 import { enemyName } from './enemy-config';
@@ -217,7 +219,7 @@ const shutdown = await mountGame('game', async function (container) {
 	let tensionUntil = 0;
 	const syncAudio = function () {
 		audio.setActive(!briefing && !paused && state.focused && !document.hidden && contextAvailable);
-		if (state.status === 'running' && state.shots.some(function (shot) { return shot.side === 'enemy'; })) tensionUntil = state.time + 6;
+		if (state.status === 'running' && (chargingBattery(state) || state.shots.some(function (shot) { return shot.side === 'enemy'; }))) tensionUntil = state.time + 6;
 		const outcome = operationOutcome(state);
 		const resultScene = outcome === 'intact' ? 'victory' : outcome === 'arkDestroyed' ? 'defeat' : outcome;
 		audio.setScene(resultScene ?? (state.status === 'fitting' ? 'fitting' : state.hull < MAX_HULL * 0.45 || state.time < tensionUntil ? 'tension' : 'transit'));
@@ -338,6 +340,16 @@ const shutdown = await mountGame('game', async function (container) {
 		if (platform) moveShip(platform.slot);
 	}, options);
 	const contextActions = createContextActions(container, { state: function () { return state; }, active: available, order, move: moveShip, mount: function (index) { selectMount(index, true); }, slot: function (slot) { shipyard.select(slot); if (state.status === 'fitting') desk.show('Formation'); }, inspect: openInspector, follow: focusShip, focus: focusCanvas }, abort.signal);
+	const canDispatch = function () {
+		return available() && !radarOpen && state.status === 'running' && !!state.blockade;
+	};
+	const dispatch = function (ship: number) {
+		if (!canDispatch() || !orderStrike(state, ship)) return;
+		contextActions.close(); cancelPlacement();
+		syncAudio();
+		if (cluster.contains(document.activeElement)) focusCanvas();
+	};
+	const strikePanel = createStrikePanel(element('strike'), dispatch);
 	const cruiseAvailable = function () {
 		return available() && !document.hidden && !radarOpen && !placement && !contextActions.isOpen() && canCruise(state);
 	};
@@ -582,7 +594,12 @@ const shutdown = await mountGame('game', async function (container) {
 			}
 			return;
 		}
-		if ((event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) && event.code !== 'Escape') return;
+		// A/D must never change a sector priority while issuing a strike.
+		// Keep arrows and native activation in lists and sliders.
+		if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) {
+			const shortcut = available() && (event.code.startsWith('Key') || event.code.startsWith('Digit')) && !(event.target instanceof HTMLInputElement && event.target.type !== 'range');
+			if (event.code !== 'Escape' && !shortcut) return;
+		}
 		// Preserve native keyboard activation when navigating DOM controls.
 		if (event.code === 'Space' && (event.target instanceof HTMLButtonElement || event.target instanceof HTMLElement && event.target.tagName === 'SUMMARY')) return;
 		if (chartOpen && !paused) {
@@ -598,6 +615,9 @@ const shutdown = await mountGame('game', async function (container) {
 		if (event.code === 'Escape' || event.code === 'Space') { event.preventDefault(); setPause(!paused); return; }
 		if (!available()) return;
 		if (radarOpen && event.code !== 'KeyS' && event.code !== 'KeyQ' && event.code !== 'KeyE') return;
+		if ((event.code === 'KeyA' || event.code === 'KeyD') && canDispatch()) {
+			event.preventDefault(); dispatch(event.code === 'KeyA' ? 0 : 1); return;
+		}
 		if (event.code === 'KeyM' && state.voyage && state.status === 'fitting') { event.preventDefault(); openChart(); return; }
 		if (event.code === 'KeyN') { event.preventDefault(); cycleTarget.click(); return; }
 		if (event.code === 'KeyP' && nextLock()) { event.preventDefault(); button('focus-lock').click(); return; }
@@ -637,19 +657,23 @@ const shutdown = await mountGame('game', async function (container) {
 		container.dataset['screen'] = briefing ? 'briefing' : paused ? 'paused' : state.status;
 		ui.cruise.hidden = !cruiseAvailable();
 		if (ui.cruise.hidden && document.activeElement === ui.cruise && available()) focusCanvas();
-		label(ui.cruise, cruising ? 'Stop cruise' : 'Cruise to exit');
-		ui.cruise.title = cruising ? 'Return to normal travel (V)' : 'Speed up the rest of this passage (V)';
+		const batteryAhead = state.blockade?.batteries.some(function (gun) { return !gun.outcome; });
+		const cruiseLabel = batteryAhead ? 'Cruise to next battery' : 'Cruise to exit';
+		label(ui.cruise, cruising ? 'Stop cruise' : cruiseLabel);
+		ui.cruise.title = cruising ? 'Return to normal travel (V)' : cruiseLabel + ' (V)';
 		ui.combatHint.hidden = !available() || state.status !== 'running' || canCruise(state);
 		const voyage = state.voyage;
 		const belt = beltStatus(state);
 		const lock = nextLock();
 		cycleTarget.hidden = state.status !== 'running' || canCruise(state);
 		cycleTarget.disabled = !state.enemies.some(function (enemy) { return enemy.hp > 0 && canAcquire(state, enemy); });
-		prompts(promptSurface(), container.dataset['input'] === 'pad', !!inspector, !!voyage, !!lock, !ui.cruise.hidden, !cycleTarget.disabled);
+		const bumperOrders = canDispatch() && !inspector;
+		const shortcuts = strikePanel(state, container.dataset['input'] === 'pad', bumperOrders);
+		prompts(promptSurface(), container.dataset['input'] === 'pad', !!inspector, !!voyage, !!lock, !ui.cruise.hidden, !cycleTarget.disabled, shortcuts);
 		label(cycleTarget, state.priority === undefined ? 'Focus target' : 'Next target');
 		const focusLock = button('focus-lock');
 		focusLock.hidden = !lock || state.status !== 'running';
-		const crossing = lock ? (lock.x - state.ark.x) / (state.ark.speed || 1920 / PASSAGE_SECONDS) : Infinity;
+		const crossing = lock ? (lock.x - state.ark.x) / (state.ark.speed || passageSpeed) : Infinity;
 		if (lock) {
 			const focused = state.priority === lock.id;
 			focusLock.setAttribute('aria-pressed', String(focused));
@@ -660,6 +684,7 @@ const shutdown = await mountGame('game', async function (container) {
 		const lockAdvice = focusLock.disabled ? 'Repair sensors to focus this lock.' : lock ? 'Break the lock before crossing or pulse Aegis.' : '';
 		const reserve = state.arrivals[0];
 		const warning = voyage && reserve && reserve.at - state.time <= 7 ? 'Reserves in ' + Math.ceil(reserve.at - state.time) + 's · ' + (reserve.y < 0 ? 'port' : 'starboard') : '';
+		if (state.blockade && !belt && !lock && !warning && !defenseHint(state)) ui.combatHint.hidden = true;
 		label(ui.combatHint, ui.combatHint.hidden ? '' : lockHint || belt || warning || lockAdvice || defenseHint(state) || (state.arrivals.length && !state.enemies.length ? 'Reserve wave inbound. Save Aegis for their attack.' : 'Guns fire automatically. Select a hostile to focus fire.'));
 		ui.combatHint.classList.toggle('alert', !!(belt || lockHint || warning));
 		button('show-chart').hidden = !voyage || state.status !== 'fitting';
@@ -731,7 +756,7 @@ const shutdown = await mountGame('game', async function (container) {
 		label(button('prepare'), voyageMode ? !element('replace-warning').hidden ? 'Confirm new voyage  →' : resumeState ? 'New voyage' : 'Begin voyage  →' : `Prepare ${OPERATIONS[selectedOperation].name} →`);
 		label(ui.wave, `PASSAGE ${Math.min(passagesFor(state).length, state.wave + (state.status === 'fitting' ? 1 : 0))} / ${passagesFor(state).length} · ${state.status === 'fitting' ? 'BUILD' : 'UNDERWAY'}`);
 		const travelStatus = state.status === 'running'
-			? `${Math.max(0, Math.ceil(PASSAGE_SECONDS - (state.convoy?.elapsed ?? 0)))}s to exit · ${canCruise(state) ? 'Passage clear' : contactWarning(state)}` : '';
+			? `${Math.max(0, Math.ceil(PASSAGE_SECONDS - (state.convoy?.elapsed ?? 0)))}s to exit · ${canCruise(state) ? batteryAhead ? 'Battery ahead' : 'Passage clear' : contactWarning(state)}` : '';
 		label(element('passage-scout'), state.status === 'fitting' ? (passagesFor(state)[state.wave]?.scout ?? 'Destination reached') : travelStatus);
 		const refitReports = state.status === 'fitting' ? state.convoy?.reports ?? [] : [];
 		const lastReport = refitReports.at(-1);
@@ -818,9 +843,10 @@ const shutdown = await mountGame('game', async function (container) {
 		label(ui.pulseState, state.aegisRemaining > 0 ? 'Active · ' + Math.ceil(state.aegisRemaining) + 's' : state.status === 'fitting' ? 'Depart first' : state.pulseCooldown > 0 ? `${Math.ceil(state.pulseCooldown)}s` : 'Ready');
 		label(ui.pulseInfo, !active ? 'Commands held' : state.status !== 'running' ? 'Depart first' : state.aegisRemaining > 0 ? `Aegis · ${Math.ceil(state.aegisRemaining)}s hull protection` : state.pulseCooldown > 0 ? `Cooldown · ${Math.ceil(state.pulseCooldown)}s` : 'Clear rounds · 5s hull protection');
 		const hullCrews = state.repairs['hull'] ?? 0;
-		ui.repair.disabled = !active || (hullCrews === 0 && (state.hull >= MAX_HULL || usedCrews >= REPAIR_CREWS));
-		label(ui.repairInfo, !active ? 'Commands held' : hullCrews > 0 ? `${hullCrews} hull crews · E releases crews` : state.hull >= MAX_HULL ? 'Hull at full integrity' : 'Assign one free crew · split crews in Reactor');
-		label(element('repair-state'), hullCrews > 0 ? `${hullCrews} ${hullCrews === 1 ? 'crew' : 'crews'}` : `${REPAIR_CREWS - usedCrews} crews free`);
+		const plating = state.blockade?.hullPlating;
+		ui.repair.disabled = !active || plating === 0 || (hullCrews === 0 && (state.hull >= MAX_HULL || usedCrews >= REPAIR_CREWS));
+		label(ui.repairInfo, !active ? 'Commands held' : plating === 0 ? 'No hull plating left until refit' : hullCrews > 0 ? `${hullCrews} hull crews · E releases crews` : state.hull >= MAX_HULL ? 'Hull at full integrity' : 'Assign one free crew · split crews in Reactor');
+		label(element('repair-state'), plating === 0 ? 'No plating' : hullCrews > 0 && plating !== undefined ? `${hullCrews} · ${Math.ceil(plating)} plate` : hullCrews > 0 ? `${hullCrews} ${hullCrews === 1 ? 'crew' : 'crews'}` : `${REPAIR_CREWS - usedCrews} crews free`);
 		ui.pulse.title = `Aegis (Q): ${ui.pulseInfo.textContent}`; ui.repair.title = `Repair (E): ${ui.repairInfo.textContent}`;
 		ui.coverage.disabled = !active; label(element('escort-help'), 'Fighters start docked. Scramble all to launch using radar coverage; Recall all to return and hold aboard. Replace losses while docked or rearming.');
 		ui.clear.hidden = state.priority === undefined; ui.clear.disabled = !active;
@@ -893,6 +919,7 @@ const shutdown = await mountGame('game', async function (container) {
 				return;
 			}
 			if (!available() || radarOpen) return;
+			if (canDispatch() && !inspector) { dispatch(direction < 0 ? 0 : 1); return; }
 			const tabs = [...container.querySelectorAll<HTMLButtonElement>('.edge-tabs button:not([hidden])')];
 			const fitting = [...container.querySelectorAll<HTMLButtonElement>('.fit-tabs button:not([hidden])')];
 			const sections = state.status === 'fitting' ? [...fitting, ...tabs.filter(function (tab) { return tab.dataset['inspector'] !== 'mounts'; })] : tabs;
@@ -960,6 +987,11 @@ const shutdown = await mountGame('game', async function (container) {
 				const bottom = inspector && stacked ? drawer.top : cluster.getBoundingClientRect().top;
 				scoutHeight = bottom - top;
 				offsetY = rect.top + rect.height * 0.52 - (top + bottom) / 2;
+			} else if (state.status === 'running' && !inspector && stacked && state.blockade) {
+				const top = sector.getBoundingClientRect().bottom;
+				const bottom = cluster.getBoundingClientRect().top;
+				scoutHeight = bottom - top;
+				offsetY = canvas.clientHeight * 0.52 - (top + bottom) / 2;
 			} else if (state.status === 'running' && !inspector && stacked && canvas.clientHeight <= 690) {
 				offsetY = canvas.clientHeight * 0.1;
 			} else if (state.status === 'running' && !inspector && canvas.clientHeight <= 500 && !stacked) {
@@ -970,6 +1002,8 @@ const shutdown = await mountGame('game', async function (container) {
 			}
 			presentation.render(state, selected, reducedMotion.matches || preferences.reducedMotion, !radarOpen && !briefing && !paused && !chartOpen && (state.status === 'fitting' || state.status === 'running'), placement, offsetY, offsetX, shipyard.selected(), briefing, {
 				height: scoutHeight,
+				left: state.blockade && !stacked && canvas.clientHeight <= 500 ? cluster.getBoundingClientRect().right : 0,
+				right: state.blockade && !stacked && inspector ? canvas.clientWidth - element('inspector').getBoundingClientRect().left : 0,
 				formation: inspector === 'mounts' && desk.inFormation() ? shipyard.previewMounts() : undefined,
 			});
 		}

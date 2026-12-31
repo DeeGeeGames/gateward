@@ -80,7 +80,7 @@ export const createInterdictionPanel = function (host: HTMLElement, getState: ()
 	}, { signal });
 	actions.append(confirm, cancel);
 	const instructions = document.createElement('p'); instructions.className = 'interdiction-instructions'; instructions.id = 'interdiction-instructions';
-	instructions.textContent = 'I: preview · click/tap battlefield to aim · ↑↓ ahead/astern · ←→ port/starboard · Enter: place · Esc: cancel';
+	instructions.textContent = 'Select a preset or aim on the battlefield. Choose Place field to deploy or Cancel to discard the preview.';
 	const reason = document.createElement('p'); reason.className = 'interdiction-reason'; reason.id = 'interdiction-reason'; reason.setAttribute('role', 'status');
 	host.append(preview, actions, instructions, reason);
 	const update = function () {

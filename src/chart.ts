@@ -94,7 +94,12 @@ export const chartFor = function (seed: number, veteran: boolean): readonly (rea
 			switch (route.pattern) {
 				case 'pickets':
 					formation = 'Fighter screen · cover the bow';
-					line('raider', 6, 1180, 0); line('armored', 1, 1000, 800); break;
+					if (index === 0 && !veteran) {
+						// A second approach meets the frigate on its way home.
+						line('raider', 3, 1180, 0);
+						line('raider', 3, 840, -620, 10);
+					} else line('raider', 6, 1180, 0);
+					line('armored', 1, 1000, 800); break;
 				case 'mine':
 					formation = 'Armor column to ' + flank + ' · favor railguns';
 					line('armored', 3 + region, 900, 650); line('raider', 4, 1120, -730); break;
@@ -136,7 +141,7 @@ export const chartFor = function (seed: number, veteran: boolean): readonly (rea
 			const scoutCue = route.belt ? beltHint(route.belt) : 'Try a forward frigate for early fire. Exposed ships can lose their guns.';
 			const reserve = threats.filter(function (t) { return t.delay; });
 			if (locks) formation += locks === 2 ? ' · Two gate locks' : ' · Gate lock on ' + other;
-			const scout = [formation + '.', scoutCue, locks ? 'Break locks before crossing or use Aegis.' : '', reserve.length ? 'Reserves at 18s on ' + other + (route.pattern === 'gate' ? ', flagship at 24s' : '') + (region === 2 || veteran ? ', then 26s on ' + flank : '') + '.' : ''].join(' ').trim();
+			const scout = [formation + '.', scoutCue, locks ? 'Break locks before crossing or use Aegis.' : '', reserve.length ? 'Reserves at ' + (index === 0 && !veteran ? 10 : 18) + 's on ' + other + (route.pattern === 'gate' ? ', flagship at 24s' : '') + (region === 2 || veteran ? ', then 26s on ' + flank : '') + '.' : ''].join(' ').trim();
 			return [{ ...route, formation, threats, scout, scoutCue }];
 		});
 	});

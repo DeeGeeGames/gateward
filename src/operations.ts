@@ -73,7 +73,7 @@ export interface Operation {
 	readonly passages: readonly Passage[];
 }
 export const OPERATIONS = {
-	kepler: { name: 'Kepler', description: 'A short crossing to learn fitting, formation and refitting.', difficulty: 'Standard', destination: 'Kepler Gate', passages: KEPLER_PASSAGES },
-	'long-wake': { name: 'Long Wake', description: 'Five defensive lines alternate fighter screens, armor and bomber corridors. Grow your convoy between passages.', difficulty: 'Extended', destination: 'Wake Gate', passages: [PICKET, HAMMER, NEEDLE, BREAKWATER, WAKE_GATE] },
-	'iron-crossing': { name: 'Iron Crossing', description: 'Six mixed defensive lines demand sustained fleet investment and coverage on both flanks.', difficulty: 'Veteran', destination: 'Iron Gate', passages: [IRON_PICKET, PORT_SIEGE, HAMMER, BREAKWATER, NEEDLE, IRON_GATE] },
+	kepler: { name: 'Kepler', description: 'Gunnery drill · Learn fitting and formation before taking on fixed batteries.', difficulty: 'Standard', destination: 'Kepler Gate', passages: KEPLER_PASSAGES },
+	'long-wake': { name: 'Long Wake', description: 'Five defensive lines. Send armed ships to break charging batteries and grow your convoy between passages.', difficulty: 'Extended', destination: 'Wake Gate', passages: [PICKET, HAMMER, NEEDLE, BREAKWATER, WAKE_GATE] },
+	'iron-crossing': { name: 'Iron Crossing', description: 'Six fortified lines. Bring extra ships for strike runs and cover both flanks.', difficulty: 'Veteran', destination: 'Iron Gate', passages: [IRON_PICKET, PORT_SIEGE, HAMMER, BREAKWATER, NEEDLE, IRON_GATE] },
 } satisfies Record<OperationId, Operation>;

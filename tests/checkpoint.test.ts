@@ -111,6 +111,7 @@ test('late voyage rewards and overdrive recharge survive without copying or over
 		expect(launchPassage(state)).toBe(true);
 		state.enemies = [];
 		state.arrivals = [];
+		delete state.blockade;
 		if (leg === 5) state.hull = 500;
 		for (let tick = 0; tick < 899; tick++) step(state, 0.05);
 		if (leg === 10) expect(overdrive(state)).toBe(true);

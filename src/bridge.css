@@ -235,6 +235,7 @@
 	#game .message { font-size:12px; }
 }
 @media(max-width:365px) {
+	#game[data-screen] .commands { top:max(calc(var(--top) + 106px),min(42dvh,calc(100dvh - var(--floor) - var(--command-height) - 240px))); }
 	#game .health-row :is(b,span,h2) { font-size:9px; }
 	#game .edge-tabs { width:var(--deck); }
 	#game #open-radar { bottom:auto; top:calc(var(--top) + 50px); height:44px; }
@@ -265,7 +266,8 @@
 #game[data-fitting=true] .route { display:none; }
 @media(max-width:500px) and (max-height:690px) {
 	#game[data-screen=fitting] .commands { top:max(44dvh, 174px); }
-	#game[data-screen=fitting] .sector>span { display:none; }
+	#game[data-screen=fitting] .sector>span,
+	#game[data-screen=running][data-inspector-open=true] .sector { display:none; }
 }
 @media(min-width:501px) and (max-height:500px) {
 	#game[data-screen=running][data-inspector-open=false] { --deck:clamp(210px,35vw,315px); }

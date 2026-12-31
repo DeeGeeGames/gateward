@@ -1,3 +1,4 @@
+import { passageSpeed, planBlockade, strikeTime } from './blockade';
 import { stationHazard } from './belts';
 import { openingCoverage } from './scout-overlay';
 import { arrangePlatform, passagesFor, constructPlatform, constructionCostRequirement, type Mount, type State } from './simulation';
@@ -136,7 +137,12 @@ export const createShipyardPanel = function (root: HTMLElement, getState: () => 
 		});
 		const reach = passage && proposed.some(function (mount) { return mount.weapon; })
 			? openingCoverage(state, passage, proposed) : '';
-		forecast.textContent = [reach, stationHazard(state.voyage?.belt, current)].filter(Boolean).join(' · ');
+		const strikes = platform ? planBlockade(state, state.wave).map(function (gun) {
+			const time = strikeTime({ slot: current, hull: platform.hull }, gun, state.ark.x + (gun.opens - state.time) * passageSpeed);
+			return time.toFixed(1) + 's';
+		}) : [];
+		const intercept = strikes.length ? 'Strike times at first alert · ' + strikes.join(' / ') : '';
+		forecast.textContent = [reach, stationHazard(state.voyage?.belt, current), intercept].filter(Boolean).join(' · ');
 		if (platform) {
 			const name = 'P' + (platform.id + 1);
 			const hull = HULLS[platform.hull];

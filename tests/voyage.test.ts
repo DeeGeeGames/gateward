@@ -1,3 +1,4 @@
+import { chargingBattery, orderStrike } from '../src/blockade';
 import { expect, test } from 'bun:test';
 import { chartFor, LEGS } from '../src/chart';
 import { applyDoctrine } from '../src/doctrines';
@@ -36,7 +37,14 @@ test('a full crossing survives reloads before and after every refit, including t
 			const delays = new Set(state.arrivals.map(function (entry) { return Math.round(entry.at - state.time); }));
 			expect([...delays]).toEqual([18, 24, 26]);
 		}
-		for (let frame = 0; state.status === 'running' && frame < 2710; frame++) step(state, 1 / 60);
+		for (let frame = 0; state.status === 'running' && frame < 2710; frame++) {
+			if (frame % 60 === 0) {
+				const gun = chargingBattery(state);
+				if (gun && !gun.sortie && !orderStrike(state, 0) && !orderStrike(state, 1) && gun.fires - state.time < 4) pulse(state);
+			}
+			step(state, 1 / 60);
+		}
+		expect(state.convoy?.reports?.[i]?.blockade).toBeDefined();
 		expect(state.status).toBe(i === LEGS - 1 ? 'won' : 'fitting');
 	}
 	expect(state.systems.distanceTraveled).toBe(state.systems.routeLength);

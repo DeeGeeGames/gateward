@@ -3,6 +3,8 @@ import { createBackdrop } from './backdrop';
 import { createDeepSpace } from './deep-space';
 import { createConvoyCraft } from './convoy-craft';
 import { createBeltVisuals } from './belt-visuals';
+import { createBatteryVisuals, createSortieBoost, drawBatteryCues } from './battery-visuals';
+import { sortiePose, strikeMount } from './blockade';
 import { createDestinationGate } from './destination-gate';
 import { MIN_CAMERA_ZOOM } from './combat-scale';
 import { FORMATION, FORMATION_RADII, FORMATION_SLOTS, HULLS, type Formation } from './formation';
@@ -30,7 +32,7 @@ import { createFleetCamera } from './fleet-camera';
 
 type PickTarget = { kind: 'mount'; index: number } | { kind: 'enemy'; id: number } | { kind: 'fleet'; id: FleetFocus };
 export interface PickResult { mount: number; enemy: Enemy | undefined; world: Point | undefined; slot?: Formation; fleet?: FleetFocus }
-interface ScoutView { height: number | undefined; formation: readonly Mount[] | undefined }
+interface ScoutView { left: number; right: number; height: number | undefined; formation: readonly Mount[] | undefined }
 export interface Presentation {
 	render: (state: State, selected: number, reducedMotion: boolean, controlsEnabled: boolean, placement?: Point, screenOffsetY?: number, screenOffsetX?: number, selectedSlot?: Formation, cinematic?: boolean, scout?: ScoutView) => void;
 	orbitCamera: (horizontal: number, vertical: number, zoom: number, deltaSeconds: number) => void;
@@ -61,6 +63,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 	const deepSpace = createDeepSpace();
 	const gate = createDestinationGate();
 	const belts = createBeltVisuals(scene);
+	const updateBatteries = createBatteryVisuals(scene);
 	const carrier = new Group(); scene.add(carrier);
 	const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 	renderer.setClearColor('#070e17');
@@ -165,7 +168,8 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 	const fill = new DirectionalLight('#6bcbcf', 1.6);
 	fill.position.set(250, 100, -400); scene.add(fill, fill.target);
 	const turrets: TurretVisual[] = [];
-	const platforms = new Map<number, ReturnType<typeof createConvoyCraft>>();
+	const platforms = new Map<number, ReturnType<typeof createConvoyCraft> & { boost: Group }>();
+	const deployed = new Map<number, NonNullable<ReturnType<typeof sortiePose>>>();
 	const formation = new Group(); carrier.add(formation);
 	for (const radius of [FORMATION_RADII.inner, FORMATION_RADII.middle]) {
 		const guide = circle('#6a9daa', radius, 0.3, 3);
@@ -192,7 +196,9 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 		for (const platform of state.convoy?.platforms ?? []) {
 			if (platforms.has(platform.id)) continue;
 			const hull = createConvoyCraft(platform.hull);
-			carrier.add(hull.root); platforms.set(platform.id, hull); targets.set(hull.root, { kind: 'fleet', id: `platform:${platform.id}` }); labelsDirty = true;
+			const boost = createSortieBoost(HULLS[platform.hull].scale, platform.hull === 'cruiser');
+			hull.root.add(boost);
+			carrier.add(hull.root); platforms.set(platform.id, { ...hull, boost }); targets.set(hull.root, { kind: 'fleet', id: `platform:${platform.id}` }); labelsDirty = true;
 		}
 	};
 	const drives = [1, 2, 3, 4].map(function (index) { return ark.getObjectByName(`Drive_${String(index).padStart(2, '0')}`); });
@@ -330,12 +336,13 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 		ctx.lineWidth = 3; ctx.strokeStyle = '#081219d9'; ctx.strokeText(value, point.x, point.y);
 		ctx.fillText(value, point.x, point.y);
 	};
-	const drawLabels = function (state: State, selected: number, selectedSlot?: Formation, formationMounts?: readonly Mount[]) {
+	const drawLabels = function (state: State, selected: number, selectedSlot?: Formation, scout?: ScoutView) {
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, view.width, view.height);
 		const fitting = state.status === 'fitting';
 		const closeUp = view.scale >= 0.35;
 		const compact = view.scale < 0.15;
 		if (!fitting) drawTacticalRing(ctx, state, view);
+		const cuePositions: Point[] = [];
 		if (fitting && !compact) {
 			for (const [value, point] of [['PORT', { x: 0, y: -380 }], ['STARBOARD', { x: 0, y: 380 }], ['BOW', { x: 420, y: 0 }], ['ASTERN', { x: -420, y: 0 }]] as const) text(value, toScreen(worldPoint(state, point), view), '#63818f', view.width < 650 ? 8 : 10);
 		}
@@ -355,8 +362,10 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 		}
 		for (const platform of state.convoy?.platforms ?? []) {
 			if (platform.hp <= 0) continue;
-			const at = toScreen(worldPoint(state, FORMATION_SLOTS[platform.slot]), view, DECK_HEIGHT + 95);
+			const pose = sortiePose(state, platform);
+			const at = toScreen(worldPoint(state, pose ?? FORMATION_SLOTS[platform.slot]), view, DECK_HEIGHT + 95 + (pose?.lift ?? 0));
 			if (compact) at.y += fitting ? 23 : -6;
+			if (state.blockade) cuePositions.push(at);
 			text(compact || !fitting ? `P${platform.id + 1}` : `P${platform.id + 1} / ${HULLS[platform.hull].name.toUpperCase()}`, at, state.mounts[selected]?.platform === platform.id ? '#ebd49b' : '#b4c8d4', 10);
 			if (state.status === 'running' || platform.hp < HULLS[platform.hull].hp) {
 				const health = platform.hp / HULLS[platform.hull].hp;
@@ -364,9 +373,9 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 				ctx.fillStyle = health < 0.35 ? '#efaa7b' : '#91ccc4'; ctx.fillRect(at.x - 22, at.y + 5, 44 * health, 3);
 			}
 		}
+		drawBatteryCues(ctx, state, view, cuePositions, scout?.height, scout?.left, scout?.right);
 		const scouted = state.status === 'fitting' && state.convoy ? passagesFor(state)[state.wave] : undefined;
-		if (scouted) drawScoutPositions(ctx, scouted, state, view, formationMounts ?? state.mounts.slice(selected, selected + 1));
-		const cuePositions: Point[] = [];
+		if (scouted) drawScoutPositions(ctx, scouted, state, view, scout?.formation ?? state.mounts.slice(selected, selected + 1));
 		const cues: { text: string; progress: number; color: string; point: Point; anchor: Point }[] = [];
 		for (const enemy of state.enemies) {
 			const intel = contactIntel(state, enemy);
@@ -445,7 +454,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			}
 			const fitting = !cinematic && !!state.convoy && state.status === 'fitting';
 			const usingScoutZoom = fittingView && view.camera.zoom === scoutZoom;
-			if (!cinematic && view.width <= 600 && view.height > 500) screenOffsetX = Math.max(screenOffsetX, 22);
+			if (!cinematic && !state.blockade && view.width <= 600 && view.height > 500) screenOffsetX = Math.max(screenOffsetX, 22);
 			if (fitting) {
 				if (view.height <= 500 && !scoutHeight) screenOffsetY -= 48;
 				const passage = passagesFor(state)[state.wave];
@@ -470,8 +479,15 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 				if (usingScoutZoom && behind && state.voyage && !reducedMotion) {
 					controls.rotateLeft(-0.34); controls.update();
 				}
+				const portrait = view.width < 650 && view.height > 500;
 				const cruiseZoom = view.height <= 500 && view.width < 700 ? 0.25 : state.voyage ? (view.width < 370 ? 0.3 : 0.335) : 0.28;
-				view.camera.zoom = usingScoutZoom ? cruiseZoom : Math.max(MIN_CAMERA_ZOOM, view.camera.zoom);
+				// The bridge has not yet expanded the order controls on the
+				// launch frame. Reserve their space on short portrait screens.
+				const fieldHeight = Math.min(scoutHeight ?? view.height, view.height - 415);
+				const battleZoom = state.blockade && portrait
+					? Math.max(MIN_CAMERA_ZOOM, Math.min(0.28, (fieldHeight - 20) * (view.camera.right - view.camera.left) / (1500 * view.width)))
+					: cruiseZoom;
+				view.camera.zoom = usingScoutZoom ? battleZoom : Math.max(MIN_CAMERA_ZOOM, view.camera.zoom);
 				view.camera.updateProjectionMatrix();
 				labelsDirty = true;
 			}
@@ -482,6 +498,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			}
 			followFleet(state, reducedMotion); updateRoute(state); controls.enabled = controlsEnabled && !cinematic; controls.update();
 			syncFleet(state);
+			updateBatteries(state);
 			fill.intensity = cinematic ? 3.25 : 1.6;
 			if (cinematic) fill.position.set(state.ark.x + 450, 75, state.ark.y + 110);
 			formation.visible = !cinematic && !!state.convoy && state.status === 'fitting';
@@ -489,13 +506,19 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 				marker.visible = !state.convoy?.platforms.some(function (platform) { return platform.slot === slot; });
 				if (marker.material instanceof MeshBasicMaterial) marker.material.color.set(slot === selectedSlot ? '#f4d68a' : '#89bac5');
 			}
+			if (deployed.size) labelsDirty = true;
+			deployed.clear();
 			for (const platform of state.convoy?.platforms ?? []) {
 				const hull = platforms.get(platform.id); if (!hull) continue;
-				const station = FORMATION_SLOTS[platform.slot];
+				const pose = sortiePose(state, platform);
+				const station = pose ?? FORMATION_SLOTS[platform.slot];
+				if (pose) { deployed.set(platform.id, pose); labelsDirty = true; }
+				hull.boost.visible = !!pose;
+				hull.root.rotation.y = -(pose?.angle ?? 0);
 				if (cinematic) {
 					const port = platform.id % 2 === 0;
 					hull.root.position.set(port ? -94 : 95, port ? 40 : -28, port ? -207 : 210);
-				} else hull.root.position.set(station.x, DECK_HEIGHT - 15, station.y);
+				} else hull.root.position.set(station.x, DECK_HEIGHT - 15 + (pose?.lift ?? 0), station.y);
 				hull.update(platform.hp, state.mounts[selected]?.platform === platform.id, cinematic || state.status === 'running', state.time, reducedMotion);
 				if (cinematic && platform.id > 1) hull.root.visible = false;
 			}
@@ -503,6 +526,12 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 				const mount = state.mounts[index]; if (!mount) continue;
 				if (turret.root.position.x !== mount.x || turret.root.position.z !== mount.y) labelsDirty = true;
 				turret.root.visible = mount.platform === undefined || !cinematic && !!state.convoy?.platforms.some(function (platform) { return platform.id === mount.platform && platform.hp > 0; });
+				const pose = mount.platform === undefined ? undefined : deployed.get(mount.platform);
+				if (pose) {
+					turret.update({ ...mount, ...strikeMount(pose, mount), aim: pose.aim }, false);
+					turret.root.position.y += pose.lift;
+					continue;
+				}
 				const origin = mountWorld(state, mount);
 				const beam = state.status === 'running' && state.shots.some(function (shot) { return shot.beamFrom?.x === origin.x && shot.beamFrom.y === origin.y; });
 				const firing = state.status === 'running' ? state.effects.reduce<State['effects'][number] | undefined>(function (latest, effect) { return effect.feedback?.kind === 'muzzle' && effect.feedback.mount === index && effect.feedback.weapon === mount.weapon ? effect : latest; }, undefined) : undefined;
@@ -530,7 +559,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			// Formation rings represent every gun on the proposed ship, not the
 			// arc of the last individual gun selected in the Guns tab.
 			const mount = fitting && scout?.formation ? undefined : state.mounts[selected];
-			range.visible = !cinematic && !!mount?.weapon && (fitting || !state.voyage || screenOffsetX > 0);
+			range.visible = !cinematic && !!mount?.weapon && (mount.platform === undefined || !deployed.has(mount.platform)) && (fitting || !state.voyage || screenOffsetX > 0);
 			range.material.opacity = fitting ? 1 : 0.22;
 			sector.visible = fitting;
 			if (mount?.weapon) {
@@ -604,7 +633,7 @@ export const createPresentation = async function (canvas: HTMLCanvasElement): Pr
 			deepSpace.update(view, passage, cinematic, journey.progress, reducedMotion);
 			renderer.clear(); renderer.render(deepSpace.scene, deepSpace.camera); renderer.clearDepth();
 			if (gate.scene.visible) { renderer.render(gate.scene, view.camera); renderer.clearDepth(); }
-			renderer.render(scene, view.camera); if (!cinematic) drawLabels(state, selected, selectedSlot, scout?.formation);
+			renderer.render(scene, view.camera); if (!cinematic) drawLabels(state, selected, selectedSlot, scout);
 		},
 		orbitCamera: function (horizontal, vertical, zoom, deltaSeconds) {
 			if (disposed || cinematicView) return;

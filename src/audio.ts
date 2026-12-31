@@ -3,7 +3,9 @@ import { pitch, SCORES, type AudioScene } from './audio-score';
 
 export type { AudioScene } from './audio-score';
 export interface AudioMix { music: number; effects: number }
-type Bus = 'music' | 'effects' | 'engine';
+// Reserve warning voices so a full broadside cannot drown out fleet orders.
+const voiceLimit = { music: 32, effects: 32, engine: 4, battery: 6 };
+type Bus = keyof typeof voiceLimit;
 interface Voice {
 	source: AudioScheduledSourceNode;
 	gain: GainNode;
@@ -67,7 +69,7 @@ export const createAudio = function () {
 	const register = function (source: AudioScheduledSourceNode, output: AudioNode, nodes: readonly AudioNode[], bus: Bus, at: number, duration: number, volume: number, attack = 0.006) {
 		if (!synth) return;
 		const count = [...voices].filter(function (voice) { return voice.bus === bus; }).length;
-		if (count >= (bus === 'effects' ? 32 : bus === 'music' ? 32 : 4)) {
+		if (count >= voiceLimit[bus]) {
 			source.disconnect(); for (const node of nodes) node.disconnect(); return;
 		}
 		const gain = synth.context.createGain();
@@ -82,22 +84,27 @@ export const createAudio = function () {
 		voices.add(voice); source.onended = function () { finish(voice); };
 		source.start(at); source.stop(at + duration + 0.03);
 	};
-	const tone = function (frequency: number, end: number, duration: number, volume: number, type: OscillatorType = 'sine', delay = 0) {
-		if (!synth || !audible() || mix.effects === 0) return;
-		const { context } = synth; const at = context.currentTime + delay;
-		const source = context.createOscillator(); source.type = type;
-		source.frequency.setValueAtTime(frequency, at); source.frequency.exponentialRampToValueAtTime(end, at + duration);
-		const filter = context.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 3600;
-		source.connect(filter); register(source, filter, [filter], 'effects', at, duration, volume);
+	const effectSynth = function (bus: 'effects' | 'battery') {
+		const tone = function (frequency: number, end: number, duration: number, volume: number, type: OscillatorType = 'sine', delay = 0, attack = 0.006) {
+			if (!synth || !audible() || mix.effects === 0) return;
+			const { context } = synth; const at = context.currentTime + delay;
+			const source = context.createOscillator(); source.type = type;
+			source.frequency.setValueAtTime(frequency, at); source.frequency.exponentialRampToValueAtTime(end, at + duration);
+			const filter = context.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 3600;
+			source.connect(filter); register(source, filter, [filter], bus, at, duration, volume, attack);
+		};
+		const burst = function (frequency: number, duration: number, volume: number, delay = 0) {
+			if (!synth || !audible() || mix.effects === 0) return;
+			const { context, noise } = synth; const at = context.currentTime + delay;
+			const source = context.createBufferSource(); source.buffer = noise; source.loop = true;
+			const filter = context.createBiquadFilter(); filter.type = 'lowpass'; filter.Q.value = 0.7;
+			filter.frequency.setValueAtTime(frequency, at); filter.frequency.exponentialRampToValueAtTime(65, at + duration);
+			source.connect(filter); register(source, filter, [filter], bus, at, duration, volume);
+		};
+		return { tone, burst };
 	};
-	const burst = function (frequency: number, duration: number, volume: number, delay = 0) {
-		if (!synth || !audible() || mix.effects === 0) return;
-		const { context, noise } = synth; const at = context.currentTime + delay;
-		const source = context.createBufferSource(); source.buffer = noise; source.loop = true;
-		const filter = context.createBiquadFilter(); filter.type = 'lowpass'; filter.Q.value = 0.7;
-		filter.frequency.setValueAtTime(frequency, at); filter.frequency.exponentialRampToValueAtTime(65, at + duration);
-		source.connect(filter); register(source, filter, [filter], 'effects', at, duration, volume);
-	};
+	const { tone, burst } = effectSynth('effects');
+	const battery = effectSynth('battery');
 	const note = function (midi: number, at: number, duration: number, volume: number, pan: number, pad = false) {
 		if (!synth || mix.music === 0) return;
 		const { context } = synth;
@@ -170,6 +177,34 @@ export const createAudio = function () {
 		if (event === 'damage') { burst(650, 0.48, 0.27); tone(64, 25, 0.5, 0.25); }
 		if (event === 'explosion') { burst(1700, 0.95, 0.36); tone(82, 19, 1.1, 0.3); burst(480, 0.7, 0.12, 0.13); }
 		if (event === 'pulse') { tone(90, 720, 0.75, 0.17); tone(180, 1080, 0.9, 0.075); burst(1900, 0.6, 0.1); }
+		if (event === 'charging') {
+			battery.tone(170, 690, 1, 0.1, 'triangle', 0, 0.24);
+			battery.tone(340, 1380, 0.93, 0.045, 'sine', 0, 0.24);
+		}
+		if (event === 'urgent') {
+			for (const delay of [0, 0.19]) battery.tone(1080, 720, 0.18, 0.115, 'triangle', delay);
+		}
+		if (event === 'sortie') {
+			battery.burst(1100, 0.86, 0.24);
+			battery.tone(68, 340, 0.75, 0.2, 'triangle', 0, 0.1);
+		}
+		if (event === 'batteryBroken') {
+			battery.burst(3900, 0.52, 0.29);
+			battery.tone(115, 29, 1.1, 0.29);
+			battery.burst(840, 1.2, 0.23, 0.14);
+		}
+		if (event === 'deflected') {
+			battery.tone(880, 320, 0.66, 0.1);
+			battery.tone(1320, 480, 0.86, 0.065, 'sine', 0.04);
+		}
+		if (event === 'lanceHit') {
+			battery.tone(1960, 78, 0.58, 0.13, 'sawtooth');
+			battery.burst(3500, 0.38, 0.22);
+		}
+		if (event === 'flakHit') {
+			for (const delay of [0, 0.085, 0.17]) battery.burst(2900, 0.28, 0.25, delay);
+			battery.tone(148, 36, 0.55, 0.18, 'triangle');
+		}
 		if (event === 'contact') { tone(523, 523, 0.16, 0.08); tone(392, 392, 0.32, 0.08, 'sine', 0.2); }
 		if (event === 'clear' || event === 'repair') { tone(330, 330, 0.3, 0.075); tone(495, 495, 0.5, 0.075, 'sine', 0.18); }
 		if (event === 'depart' || event === 'won') {
@@ -239,7 +274,7 @@ export const createAudio = function () {
 			const now = synth.context.currentTime;
 			for (const bus of ['music', 'effects'] as const) { synth[bus].gain.cancelScheduledValues(now); synth[bus].gain.setTargetAtTime(mix[bus], now, 0.03); }
 			if (mix.music === 0) clear('music');
-			if (mix.effects === 0) { clear('effects'); clear('engine'); }
+			if (mix.effects === 0) { clear('effects'); clear('battery'); clear('engine'); }
 		},
 		getMix: function (): AudioMix { return { ...mix }; },
 		reset: function () { silence(); last.clear(); scene = 'fitting'; beat = 0; restore(); },

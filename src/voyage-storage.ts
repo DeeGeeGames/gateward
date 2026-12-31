@@ -131,6 +131,6 @@ export const archiveVoyage = function (state: State) {
 
 export const voyageRecord = function () {
 	const book = readBook();
-	if (book.wins) return `${book.wins} arrivals  ·  ${book.intact} intact  ·  ${book.veteran} veteran  ·  Best rescue ${book.best.toLocaleString('en-US')}`;
+	if (book.wins) return `${book.wins} arrival${book.wins === 1 ? '' : 's'}  ·  ${book.intact} intact  ·  ${book.veteran} veteran  ·  Best rescue ${book.best.toLocaleString('en-US')}`;
 	return book.furthest ? `Furthest passage reached  ·  ${book.furthest} / ${LEGS}` : '';
 };

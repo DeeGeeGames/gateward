@@ -109,7 +109,7 @@ const wing = shape<Wing>({
 const idle = optional(duration);
 const activity = shape<WeaponActivity>({
 	mount: integer(maxMounts - 1), platform: optional(count), weapon, shots: count, beamSeconds: duration,
-	idleSeconds: optional(shape<NonNullable<WeaponActivity['idleSeconds']>>({ disabled: idle, offline: idle, unpowered: idle, noContacts: idle,
+	idleSeconds: optional(shape<NonNullable<WeaponActivity['idleSeconds']>>({ sortie: idle, disabled: idle, offline: idle, unpowered: idle, noContacts: idle,
 		range: idle, arc: idle, turning: idle, reloading: idle })),
 });
 const hull = range(MAX_HULL, Number.MIN_VALUE);
@@ -118,6 +118,7 @@ const report = shape<PassageReport>({
 	survived: oneOf([true]), hullBefore: hull, hullAfter: hull, kills: count, salvageEarned: count,
 	disabledPlatforms: list(count, FORMATION.length), escortsLost: count, weaponsLost: count,
 	recoveryHull: range(MAX_HULL), recoverySalvage: integer(1_000), weaponActivity: list(activity, maxMounts),
+	blockade: optional(shape({ broken: integer(4), cancelled: integer(4), shielded: integer(4), hits: integer(4), damage: count })),
 	support: optional(shape({ id: oneOf(REFIT_SUPPORT_IDS), hull: range(REFIT_SUPPORT.repair.amount),
 		salvage: range(REFIT_SUPPORT.salvage.amount), shield: range(SHIELD_CONFIG.capacity) })),
 });

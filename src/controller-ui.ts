@@ -120,7 +120,7 @@ const createNavigation = function (root: HTMLElement, signal: AbortSignal) {
 		return [...panel.querySelectorAll<HTMLElement>('button:enabled, select:enabled, input[type="range"]:enabled, summary, a[href]')].filter(visibleControl);
 	};
 	const initial = function (items: HTMLElement[]) {
-		for (const selector of ['#continue-voyage', '#prepare', '.branch.plotted', '.branch', '.fit-tabs [aria-pressed=true]', '#mounts [aria-pressed=true]', '.inspector-content button', '#close-inspector', '#cycle-target', '#open-radar']) {
+		for (const selector of ['#continue-voyage', '#prepare', '.branch.plotted', '.branch', '.fit-tabs [aria-pressed=true]', '#mounts [aria-pressed=true]', '.inspector-content button', '#close-inspector', '[data-strike]', '#cruise', '#cycle-target', '#open-radar']) {
 			const item = items.find(function (node) { return node.matches(selector); });
 			if (item) return item;
 		}
@@ -209,9 +209,14 @@ const createNavigation = function (root: HTMLElement, signal: AbortSignal) {
 	const input = function (mode: 'keyboard' | 'mouse' | 'pad' | 'touch') {
 		if (root.dataset['input'] !== mode) root.dataset['input'] = mode;
 	};
-	const pointer = function (event: PointerEvent) { input(event.pointerType === 'touch' ? 'touch' : 'mouse'); };
-	root.addEventListener('pointerdown', pointer, { signal });
-	root.addEventListener('pointermove', pointer, { signal });
+	// Switching device prompts moves the console. Let a tap reach its
+	// original button before collapsing the keyboard footer.
+	root.addEventListener('click', function (event) {
+		if (event instanceof PointerEvent && event.pointerType) input(event.pointerType === 'touch' ? 'touch' : 'mouse');
+	}, { signal, capture: true });
+	root.addEventListener('pointermove', function (event) {
+		if (event.pointerType === 'mouse' && event.buttons === 0) input('mouse');
+	}, { signal });
 	window.addEventListener('keydown', function (event) {
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
 		input('keyboard');
