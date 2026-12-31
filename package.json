@@ -16,6 +16,7 @@
 		"check": "bun run test && bun run typecheck && bun run lint && bun run build"
 	},
 	"dependencies": {
+		"ecspresso": "0.30.1",
 		"three": "0.186.1"
 	},
 	"devDependencies": {

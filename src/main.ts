@@ -1,3 +1,4 @@
+import ECSpresso from 'ecspresso';
 import { openingCoverage } from './scout-overlay';
 import { enemyName } from './enemy-config';
 import { createPrompts } from './prompts';
@@ -113,7 +114,7 @@ const shutdown = await mountGame('game', async function (container) {
 	const newState = function () { return createConvoyState(selectedOperation); };
 	let state = newState(); let selected = 0; let paused = false; let briefing = true; let speed = 1; let cruising = false;
 	let placement: Point | undefined;
-	let frame = 0; let previous = 0; let accumulator = 0; let disposed = false; let contextAvailable = true;
+	let frame = 0; let previous = 0; let cruiseRemainder = 0; let contextAvailable = true;
 	const pointers = new Map<number, { x: number; y: number; moved: boolean }>();
 	let multiTouch = false;
 	let inspector: Inspector | undefined;
@@ -122,7 +123,7 @@ const shutdown = await mountGame('game', async function (container) {
 	let radarOpen = false;
 	const stopCruise = function () {
 		if (!cruising) return;
-		cruising = false; accumulator = 0;
+		cruising = false; cruiseRemainder = 0;
 	};
 	const radarHost = element('radar');
 	const setRadar = function (open: boolean) {
@@ -192,7 +193,7 @@ const shutdown = await mountGame('game', async function (container) {
 			stopCruise(); contextActions.close(); pointers.clear(); multiTouch = false; presentation.cancelInteraction(); }
 		audio.setActive(!value && state.focused && !document.hidden && contextAvailable);
 		ui.pausePanel.inert = false; radarHost.inert = value;
-		paused = value; state.paused = value; placement = undefined; accumulator = 0; ui.pausePanel.hidden = !paused;
+		paused = value; state.paused = value; placement = undefined; cruiseRemainder = 0; ui.pausePanel.hidden = !paused;
 		ui.chart.hidden = !chartOpen || paused;
 		if (paused) {
 			ui.pausePanel.scrollTop = 0;
@@ -285,7 +286,7 @@ const shutdown = await mountGame('game', async function (container) {
 		contextActions.close(); audio.reset(); tensionUntil = 0;
 		setRadar(false); radar.reset();
 		pointers.clear(); multiTouch = false;
-		placement = undefined; state = next; selected = 0; paused = false; briefing = false; speed = 1; accumulator = 0;
+		placement = undefined; state = next; selected = 0; paused = false; briefing = false; speed = 1; cruiseRemainder = 0;
 		// The title hides the other panels via CSS. Reveal the chart before
 		// assigning initial keyboard and gamepad focus, ahead of the next frame.
 		container.dataset['screen'] = state.status;
@@ -344,7 +345,7 @@ const shutdown = await mountGame('game', async function (container) {
 		if (cruising) stopCruise();
 		else if (cruiseAvailable()) {
 			if (inspector) { closeInspector(); ui.cruise.focus({ preventScroll: true }); }
-			cruising = true; accumulator = 0;
+			cruising = true; cruiseRemainder = 0;
 		}
 	};
 	ui.cruise.addEventListener('click', toggleCruise, options);
@@ -375,7 +376,7 @@ const shutdown = await mountGame('game', async function (container) {
 	ui.depart.addEventListener('click', function () {
 		if (!available() || state.status !== 'fitting') return;
 		saveFit();
-		if (launchPassage(state)) { contextActions.close(); closeInspector(); accumulator = 0; focusCanvas(); }
+		if (launchPassage(state)) { contextActions.close(); closeInspector(); cruiseRemainder = 0; focusCanvas(); }
 	}, options);
 	const operationSelect = element('operation-select');
 	if (!(operationSelect instanceof HTMLSelectElement)) throw new Error('Missing operation selector');
@@ -918,21 +919,34 @@ const shutdown = await mountGame('game', async function (container) {
 		setRadar(false); cancelPlacement(); inspectedContact = undefined;
 		openInspector('mounts'); desk.show('Supplies');
 	};
-	const tick = function (now: number) {
-		if (disposed) return;
+	// Keep the voyage as one ordered simulation. ECSpresso owns fixed ticks
+	// and runs input, passage transitions and presentation once per frame.
+	const world = ECSpresso.create()
+		.withFixedTimestep(STEP_SECONDS)
+		.withResource('passage', { active: false, ended: false })
+		.build();
+	world.addSystem('bridge input').inPhase('preUpdate').withResources(['passage']).setProcess(function ({ resources: { passage } }) {
 		controller.poll();
-		const elapsed = previous ? Math.min(0.1, (now - previous) / 1000) : 0; previous = now;
 		if (!cruiseAvailable()) stopCruise();
-		const running = available() && state.status === 'running' && !document.hidden;
-		if (running && cruising) {
-			accumulator = advanceCruise(state, accumulator + elapsed * CRUISE_SPEED);
+		passage.active = available() && state.status === 'running' && !document.hidden;
+	});
+	world.addSystem('convoy').inPhase('fixedUpdate').withResources(['passage']).setProcess(function ({ dt, resources: { passage } }) {
+		if (!passage.active || cruising) return;
+		for (let i = 0; i < speed && state.status === 'running'; i++) {
+			step(state, dt);
+			syncAudio();
+		}
+	});
+	world.addSystem('passage end').withResources(['passage']).setProcess(function ({ dt, resources: { passage } }) {
+		// Cruise has its own bounded frame budget and only runs in clear space.
+		if (passage.active && cruising) {
+			cruiseRemainder = advanceCruise(state, cruiseRemainder + dt * CRUISE_SPEED);
 			if (!canCruise(state)) stopCruise();
-		} else if (running) {
-			accumulator += elapsed * speed;
-			while (accumulator >= STEP_SECONDS && state.status === 'running') { step(state, STEP_SECONDS); syncAudio(); accumulator -= STEP_SECONDS; }
-		} else accumulator = 0;
-		const ended = running && state.status !== 'running';
-		if (ended) passageEnded();
+		}
+		passage.ended = passage.active && state.status !== 'running';
+		if (passage.ended) passageEnded();
+	});
+	world.addSystem('bridge display').inPhase('render').withResources(['passage']).setProcess(function ({ resources: { passage } }) {
 		if (contextAvailable) {
 			const stacked = canvas.clientWidth <= 500 || (canvas.clientWidth <= 700 && canvas.clientHeight > 500);
 			let offsetX = inspector && !stacked ? (canvas.clientWidth >= 650 ? 180 : 130) : 0;
@@ -964,12 +978,25 @@ const shutdown = await mountGame('game', async function (container) {
 			if (restoreFocus.getClientRects().length) restoreFocus.focus({ preventScroll: true });
 			restoreFocus = undefined;
 		}
-		if (ended && !chartOpen && state.status === 'fitting') {
+		if (passage.ended && !chartOpen && state.status === 'fitting') {
 			container.querySelector<HTMLButtonElement>('.fit-tabs [aria-pressed=true]')?.focus();
 		}
+	});
+	await world.initialize();
+	const tick = function (now: number) {
+		const elapsed = previous ? Math.min(0.1, (now - previous) / 1000) : 0;
+		previous = now;
+		world.update(elapsed);
 		frame = requestAnimationFrame(tick);
 	};
 	frame = requestAnimationFrame(tick);
-	return function () { disposed = true; cancelAnimationFrame(frame); abort.abort(); detachFullscreen(); pointers.clear(); presentation.dispose(); void audio.dispose(); };
+	return async function () {
+		cancelAnimationFrame(frame);
+		abort.abort();
+		detachFullscreen();
+		pointers.clear();
+		presentation.dispose();
+		await Promise.all([world.dispose(), audio.dispose()]);
+	};
 });
 if (import.meta.hot) import.meta.hot.dispose(shutdown);

@@ -5,6 +5,7 @@
     "": {
       "name": "games-playground",
       "dependencies": {
+        "ecspresso": "0.30.1",
         "three": "0.186.1",
       },
       "devDependencies": {
@@ -115,6 +116,8 @@
     "debug": ["debug@4.4.3", "", { "dependencies": { "ms": "^2.1.3" } }, "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA=="],
 
     "deep-is": ["deep-is@0.1.4", "", {}, "sha512-oIPzksmTg4/MriiaYGO+okXDT7ztn/w3Eptv/+gSIdMdKsJo0u4CfYNFJPy+4SKMuCqGw2wxnA+URMg3t8a/bQ=="],
+
+    "ecspresso": ["ecspresso@0.30.1", "", { "peerDependencies": { "howler": "^2.2.0", "pixi.js": "^8.0.0", "react": "^19.0.0", "three": "^0.184.0" }, "optionalPeers": ["howler", "pixi.js", "react", "three"] }, "sha512-r/kPdxMwZIhCKQhkqh1jUWNQYnFZR2OA7PQcFvwT2ZPJTW19iH2yhbmFS8VWCayHeefcOkqh5w0PpJn6DRsDrw=="],
 
     "escape-string-regexp": ["escape-string-regexp@4.0.0", "", {}, "sha512-TtpcNJ3XAzx3Gq8sWRzJaVajRs0uVxA2YAkdb1jm2YkPz4G6egUFAyA3n5vtEIZefPk5Wa4UXbKuS5fKkJWdgA=="],
 
